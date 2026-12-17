@@ -1,0 +1,40 @@
+# ActRO CS-HEAD Update Manager – Phase 1 / Launcher MVP
+개발 시작 버전 (2026-12-17)
+
+## 이번 구현 범위
+- CSH030Ex.exe 경로 지정 및 사용자별 저장
+- 실행 파일의 File Version 표시 (검사 화면의 SW Version과 같다고 가정하지 않음)
+- CSH030Ex 실행, 현재 프로세스 상태 확인, 중복 실행 방지(같은 Windows 세션 기준의 Launcher Mutex + 시스템 프로세스 검사)
+- 실행 파일 폴더를 WorkingDirectory로 지정
+- 실행 이력 기록: %LOCALAPPDATA%\ActRO\CSH030ExLauncher\Launcher.log
+- Update / Rollback은 개발 예정이며 버튼 비활성화. 기존 Release는 변경하지 않음.
+- 검사 프로그램 종료, 재가동, Windows 자동 시작, 네트워크 전송 및 설비 상태 자동 검증은 미구현.
+
+## 빌드 / 시험
+1. Windows + Visual Studio 2019/2022의 .NET Desktop Development 및 .NET Framework 4.8 Targeting Pack 설치.
+2. ActRO.Launcher.sln 열기. Release / Any CPU 선택 후 빌드.
+3. bin\Release\ActRO_UpdateManager.exe 및 .exe.config를 시험 위치에 복사.
+4. 기본 구조: ActRO_UpdateManager.exe와 같은 폴더 아래 Release\CSH030Ex.exe. 기존 위치가 다르면 찾아보기로 선택.
+5. **연구소 격리된 시험 PC에서 먼저** 실행. 장비가 안전하고 검사 시작 가능한 상태임을 확인한 뒤 Run.
+6. 생산 장비에는 PL 검토·고객 승인 및 정상동작 검증 후 적용.
+
+## 검증 체크리스트
+- 경로 미지정/파일 없음: Run 비활성
+- 실제 CSH030Ex.exe 선택: File Version 표시, 경로 유지
+- Run 후 같은 EXE 프로세스 감지: Run 비활성
+- 다른 경로의 동일 이름 프로세스 또는 접근 불가 상태: Run 차단
+- 프로그램 정상 종료 후 상태 갱신: Run 활성
+- 다른 Launcher 실행: 동일 세션에서 차단
+- 실행 실패 시 오류 표시 및 로그 기록
+- 실제 SW 실행, TP 연결 및 검사 정상 여부는 작업자 별도 확인.
+- 외부 실행과 동시에 경쟁하는 경우 완전한 중복 방지를 보장하지 않음. 나중에 검사 앱 자체 Mutex/IPC와 연동 권장.
+
+## 다음 개발
+1. 검사 SW 내부 버전 및 안전 종료 상태 확인 방식 결정.
+2. Patch Maker: 승인된 두 Release의 파일 SHA-256 비교, 보호 파일 제외, Version.json 및 서명된 Patch.zip 생성.
+3. Local Update: 서명·기준 버전·해시 검증, 승인·정상 종료 확인, 지정 파일 백업/교체, 검증 및 Rollback. 전원/설치 중단 복구도 포함.
+4. Full Update 및 재실행/검사 정상 확인.
+5. 2단계의 승인된 네트워크 배포와 연동할 수 있도록 설치 로직과 패키지 전달을 분리.
+
+## 제한
+대상 프레임워크는 현장 PC 구성 미확인 상태에서 제안한 .NET Framework 4.8. 실제 Windows 빌드 및 설비 테스트는 아직 수행하지 않음.
