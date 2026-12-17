@@ -1,18 +1,37 @@
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.0.31903.59
+# Visual Studio Version 18
+VisualStudioVersion = 18.12.12430.235
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ActRO.Launcher", "ActRO.Launcher\ActRO.Launcher.csproj", "{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ActRO.PatchMaker", "ActRO.PatchMaker\ActRO.PatchMaker.csproj", "{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
+		Debug|x64 = Debug|x64
 		Release|Any CPU = Release|Any CPU
+		Release|x64 = Release|x64
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}.Debug|x64.Build.0 = Debug|Any CPU
 		{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}.Release|x64.ActiveCfg = Release|x64
+		{A1BF49C8-CE12-4F3E-BD60-F4C97097D9A1}.Release|x64.Build.0 = Release|x64
+		{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}.Debug|x64.ActiveCfg = Debug|x86
+		{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}.Debug|x64.Build.0 = Debug|x86
+		{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}.Release|x64.ActiveCfg = Release|Any CPU
+		{0D1DA36A-C169-4C34-ACAB-6BB98A908CEF}.Release|x64.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
 	EndGlobalSection
 EndGlobal
