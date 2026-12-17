@@ -49,6 +49,7 @@ namespace ActRO.Launcher
         internal int Start(string path)
         {
             string full = ValidateTarget(path);
+            if (PatchInstaller.HasPending(full)) throw new InvalidOperationException("업데이트 복구 완료 전 실행 금지");
             if (GetStatus(full) != RunStatus.Ready)
                 throw new InvalidOperationException("다른 CSH030Ex 프로세스가 실행 중이거나 상태를 확인할 수 없습니다.");
             var info = new ProcessStartInfo
