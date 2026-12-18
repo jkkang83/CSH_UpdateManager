@@ -13,6 +13,7 @@ namespace ActRO.PatchMaker
         private readonly Label version = new Label(), summary = new Label();
         private readonly ListView entries = new ListView();
         private readonly Button oldBrowse = new Button(), newBrowse = new Button();
+        private readonly CheckBox fullMode = new CheckBox();
         private Comparison result;
         private bool busy;
 
@@ -36,14 +37,22 @@ namespace ActRO.PatchMaker
             version.Text = "SW Version: -"; version.Dock = DockStyle.Fill; grid.Controls.Add(version);
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
             compare.Text = "파일 비교"; compare.Size = new Size(150, 38); compare.Click += Compare;
-            create.Text = "시험용 Patch 생성"; create.Size = new Size(190, 38); create.Enabled = false; create.Click += Create;
+            create.Text = "서명 Patch 생성"; create.Size = new Size(190, 38); create.Enabled = false; create.Click += Create;
             create.BackColor = Color.FromArgb(0, 87, 166); create.ForeColor = Color.White; create.FlatStyle = FlatStyle.Flat;
-            actions.Controls.Add(compare); actions.Controls.Add(create); grid.Controls.Add(actions);
+            fullMode.Text = "Full (EXE/DLL 전체)";
+            fullMode.AutoSize = true; fullMode.Margin = new Padding(16,10,0,0);
+            fullMode.CheckedChanged += (s,e) =>
+            {
+                result = null; create.Enabled = false; entries.Items.Clear();
+                version.Text = "SW Version: -"; summary.Text = "배포 모드 변경: 다시 비교하세요.";
+                create.Text = fullMode.Checked ? "서명 Full 생성" : "서명 Patch 생성";
+            };
+            actions.Controls.Add(compare); actions.Controls.Add(create); actions.Controls.Add(fullMode); grid.Controls.Add(actions);
             summary.Text = "SHA-256 비교 결과"; summary.Dock = DockStyle.Fill; grid.Controls.Add(summary);
             entries.Dock = DockStyle.Fill; entries.View = View.Details; entries.FullRowSelect = true; entries.GridLines = true;
             entries.Columns.Add("구분", 120); entries.Columns.Add("파일 경로", 420); entries.Columns.Add("크기 (Bytes)", 150);
             grid.Controls.Add(entries);
-            grid.Controls.Add(new Label { Text = "시험용 ZIP만 생성합니다. 서명 및 실제 설치 기능은 아직 구현 전입니다.", Dock = DockStyle.Fill, ForeColor = Color.Firebrick });
+            grid.Controls.Add(new Label { Text = "시험용 서명 ZIP (TrustedSigner.cer 및 연구소 개인 키 필요)", Dock = DockStyle.Fill, ForeColor = Color.Firebrick });
             FormClosing += (s,e) => { if(busy) e.Cancel = true; };
         }
 
@@ -73,7 +82,7 @@ namespace ActRO.PatchMaker
         private void SetBusy(bool value)
         {
             busy = value;
-            oldBrowse.Enabled = newBrowse.Enabled = compare.Enabled = !value;
+            oldBrowse.Enabled = newBrowse.Enabled = compare.Enabled = fullMode.Enabled = !value;
             create.Enabled = !value && result != null && result.Review.Count == 0 && result.Manifest.Files.Count > 0;
             UseWaitCursor = value;
         }
@@ -82,16 +91,17 @@ namespace ActRO.PatchMaker
         {
             if(busy) return;
             string previous = oldPath.Text, current = newPath.Text;
+            bool full = fullMode.Checked;
             result = null; entries.Items.Clear(); version.Text = "SW Version: -"; summary.Text = "비교 중...";
             SetBusy(true);
             try
             {
-                result = await Task.Run(() => PatchBuilder.Compare(previous, current));
+                result = await Task.Run(() => PatchBuilder.Compare(previous, current, full));
                 version.Text = "SW Version: " + result.Manifest.BaseVersion + " → " + result.Manifest.TargetVersion;
                 long bytes = 0;
                 foreach (var f in result.Manifest.Files)
                 {
-                    var row = new ListViewItem(new[] { "Patch", f.Path, f.Size.ToString("N0") });
+                    var row = new ListViewItem(new[] { full ? (f.BeforeSha256 == f.AfterSha256 ? "Full (동일)" : "Full (변경)") : "Patch", f.Path, f.Size.ToString("N0") });
                     row.ForeColor = Color.SeaGreen; entries.Items.Add(row); bytes += f.Size;
                 }
                 foreach (var f in result.Review)
@@ -99,7 +109,7 @@ namespace ActRO.PatchMaker
                     var row = new ListViewItem(new[] { "검토 필요", f, "-" });
                     row.ForeColor = Color.Firebrick; entries.Items.Add(row);
                 }
-                summary.Text = "Patch 대상 " + result.Manifest.Files.Count + "개 / " + bytes.ToString("N0")
+                summary.Text = (full ? "Full 대상 " : "Patch 대상 ") + result.Manifest.Files.Count + "개 / " + bytes.ToString("N0")
                     + " bytes / 검토 필요 " + result.Review.Count + "개";
             }
             catch (Exception ex) { summary.Text = "비교 실패"; MessageBox.Show(this, ex.Message, "비교 실패", MessageBoxButtons.OK, MessageBoxIcon.Error); }
@@ -110,7 +120,7 @@ namespace ActRO.PatchMaker
         {
             if (busy || result == null || result.Review.Count != 0) return;
             using (var dlg = new SaveFileDialog { Filter = "ZIP 패키지|*.zip", AddExtension = true, DefaultExt = "zip",
-                FileName = "TEST_CSH_Patch_" + result.Manifest.BaseVersion + "_to_" + result.Manifest.TargetVersion + ".zip" })
+                FileName = "TEST_SIGNED_CSH_" + (result.Manifest.Type == "full" ? "Full_" : "Patch_") + result.Manifest.BaseVersion + "_to_" + result.Manifest.TargetVersion + ".zip" })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 Comparison reviewed = result;
@@ -119,7 +129,7 @@ namespace ActRO.PatchMaker
                 try
                 {
                     await Task.Run(() => PatchBuilder.Create(reviewed, target));
-                    MessageBox.Show(this, "시험용 ZIP 생성 완료: " + Path.GetFileName(target), "Patch Maker");
+                    MessageBox.Show(this, "시험용 서명 ZIP 생성 완료: " + Path.GetFileName(target), "Patch Maker");
                 }
                 catch (Exception ex) { result = null; summary.Text = "생성 실패: 다시 비교하세요."; MessageBox.Show(this, ex.Message, "생성 실패", MessageBoxButtons.OK, MessageBoxIcon.Error); }
                 finally { SetBusy(false); }

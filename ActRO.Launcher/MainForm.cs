@@ -16,7 +16,7 @@ namespace ActRO.Launcher
         private readonly Label status = new Label();
         private readonly Label version = new Label();
         private readonly Button run = new Button();
-        private readonly Button update = new Button(), recover = new Button(), browse = new Button();
+        private readonly Button update = new Button(), rollback = new Button(), recover = new Button(), browse = new Button();
         private readonly PatchInstaller installer;
         private readonly TextBox log = new TextBox();
         private readonly Timer timer = new Timer();
@@ -25,7 +25,7 @@ namespace ActRO.Launcher
         internal MainForm()
         {
             installer = new PatchInstaller(launcher);
-            Text = "ActRO CS-HEAD Launcher | Phase 1 Test Update";
+            Text = "ActRO CS-HEAD Launcher | Phase 1 Test Update / Rollback";
             Font = new Font("Malgun Gothic", 10F);
             ClientSize = new Size(780, 450);
             MinimumSize = new Size(730, 475);
@@ -54,14 +54,15 @@ namespace ActRO.Launcher
             version.AutoSize = true; version.Margin = new Padding(3, 7, 0, 0);
             info.Controls.Add(status); info.Controls.Add(version); layout.Controls.Add(info);
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-            run.Text = "Run"; run.Size = new Size(136, 42);
+            run.Text = "Run"; run.Size = new Size(100, 42);
             run.BackColor = Color.FromArgb(0, 87, 166); run.ForeColor = Color.White; run.FlatStyle = FlatStyle.Flat;
             run.Click += Run;
             actions.Controls.Add(run);
-            update.Text = "Update (시험용)"; update.Size = new Size(148, 42); update.Click += UpdatePatch;
-            recover.Text = "복구 (중단 시)"; recover.Size = new Size(148, 42); recover.Click += RecoverPatch;
-            actions.Controls.Add(update); actions.Controls.Add(recover);
-            var refresh = new Button { Text = "상태 확인", Size = new Size(120, 42) };
+            update.Text = "Update (시험용)"; update.Size = new Size(134, 42); update.Click += UpdatePatch;
+            recover.Text = "복구 (중단 시)"; recover.Size = new Size(132, 42); recover.Click += RecoverPatch;
+            rollback.Text = "Rollback"; rollback.Size = new Size(110, 42); rollback.Click += RollbackPatch;
+            actions.Controls.Add(update); actions.Controls.Add(rollback); actions.Controls.Add(recover);
+            var refresh = new Button { Text = "상태 확인", Size = new Size(100, 42) };
             refresh.Click += (s, e) => RefreshStatus(); actions.Controls.Add(refresh);
             layout.Controls.Add(actions);
             layout.Controls.Add(new Label { Text = "실행 이력", Dock = DockStyle.Fill });
@@ -109,26 +110,29 @@ namespace ActRO.Launcher
         private async void UpdatePatch(object sender, EventArgs e)
         {
             if (busy) return;
-            using (var dlg = new OpenFileDialog { Filter = "Patch ZIP|*.zip", CheckFileExists = true, Multiselect = false })
+            using (var dlg = new OpenFileDialog { Filter = "Update ZIP (Patch / Full)|*.zip", CheckFileExists = true, Multiselect = false })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 string exe = targetBox.Text, package = dlg.FileName;
                 busy = true; RefreshStatus();
                 try
                 {
-                    Record("시험용 Patch 검증: " + Path.GetFileName(package));
+                    Record("시험용 ZIP 서명 및 해시 검증: " + Path.GetFileName(package));
                     var preview = await Task.Run(() => installer.Preview(exe, package));
-                    string files = string.Join(Environment.NewLine, preview.Manifest.Files.Select(f => f.Path));
-                    string prompt = "연구소 시험용 복사본에만 적용합니다. 서명되지 않은 ZIP입니다.\n"
+                    bool full = preview.Manifest.Type == "full";
+                    string files = full ? "Full (EXE/DLL 전체): " + preview.Manifest.Files.Count + "개 / "
+                        + (preview.Manifest.Files.Sum(f=>f.Size)/1048576.0).ToString("N1") + " MB\n설정 및 Resources 유지"
+                        : string.Join(Environment.NewLine, preview.Manifest.Files.Select(f => f.Path));
+                    string prompt = "연구소 시험용 복사본에만 적용합니다. 승인 인증서로 서명이 확인된 시험용 ZIP입니다.\n"
                         + "검사 종료 및 설비 안전 상태를 확인하세요.\n\n"
                         + "대상: " + exe + "\n"
                         + preview.Manifest.Base + " → " + preview.Manifest.Target + "\n\n"
-                        + files + "\n\n변경 대상 백업 후 업데이트하시겠습니까?";
+                        + files + (full ? "\n\nRelease 전체 복사 백업 후 업데이트하시겠습니까?" : "\n\n변경 대상 백업 후 업데이트하시겠습니까?");
                     if (MessageBox.Show(this, prompt, "시험용 Update 확인", MessageBoxButtons.YesNo,
                         MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                     { Record("사용자 취소"); return; }
                     string backup = await Task.Run(() => installer.Apply(exe, package, preview));
-                    Record("Update 완료: " + preview.Manifest.Target + " / 신규 버전·파일 해시 확인");
+                    Record("Update 완료: " + preview.Manifest.Target + " / 서명·신규 버전·파일 해시 확인");
                     Record("Backup: " + backup);
                     MessageBox.Show(this, "파일 업데이트 및 검증 완료.\n자동 실행하지 않습니다.\n"
                         + "Run을 누르기 전 설비 안전 상태를 확인하세요.\n\nBackup: " + backup, "Update 완료");
@@ -140,6 +144,69 @@ namespace ActRO.Launcher
                 }
                 finally { busy = false; RefreshStatus(); }
             }
+        }
+
+
+        private RollbackCandidate SelectRollback(System.Collections.Generic.List<RollbackCandidate> candidates)
+        {
+            using (var dialog = new Form { Text = "Rollback - 이전 버전 선택", StartPosition = FormStartPosition.CenterParent,
+                Size = new Size(790, 340), MinimumSize = new Size(670, 300), Font = Font, ShowInTaskbar = false })
+            {
+                var panel = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1, Padding = new Padding(14) };
+                panel.RowStyles.Add(new RowStyle(SizeType.Absolute,36));
+                panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                panel.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+                dialog.Controls.Add(panel);
+                panel.Controls.Add(new Label { Text = "현재 버전과 SHA-256이 일치하는 이전 백업만 표시합니다.", Dock = DockStyle.Fill },0,0);
+                var list = new ListBox { Dock = DockStyle.Fill, HorizontalScrollbar = true, IntegralHeight = false };
+                foreach (var c in candidates) list.Items.Add(c);
+                list.SelectedIndex = 0;
+                panel.Controls.Add(list,0,1);
+                var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
+                var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel, Size = new Size(100,36) };
+                var select = new Button { Text = "선택", DialogResult = DialogResult.OK, Size = new Size(100,36) };
+                buttons.Controls.Add(cancel); buttons.Controls.Add(select);
+                panel.Controls.Add(buttons,0,2);
+                dialog.CancelButton = cancel;
+                return dialog.ShowDialog(this) == DialogResult.OK ? list.SelectedItem as RollbackCandidate : null;
+            }
+        }
+
+        private async void RollbackPatch(object sender, EventArgs e)
+        {
+            if (busy) return;
+            string exe = targetBox.Text;
+            busy = true; RefreshStatus();
+            try
+            {
+                var candidates = await Task.Run(() => installer.FindRollbackCandidates(exe));
+                if (candidates.Count == 0)
+                {
+                    Record("Rollback: 현재 버전과 일치하는 검증된 백업 없음");
+                    MessageBox.Show(this,"호환되는 백업이 없습니다. 백업 위치, 현재 SW Version 및 파일 해시를 확인하세요.","Rollback");
+                    return;
+                }
+                var selected = SelectRollback(candidates);
+                if (selected == null) return;
+                string prompt = "시험용 복사본의 이전 버전으로 복원합니다.\n검사 종료 및 설비 안전 상태를 확인하세요.\n\n"
+                    + selected.Manifest.Target + " → " + selected.Manifest.Base + "\n"
+                    + "백업: " + selected.Directory + "\n\n"
+                    + (selected.Manifest.Type == "full" ? "Full EXE/DLL " + selected.Manifest.Files.Count + "개 (설정 유지, 전체 백업)" : string.Join(Environment.NewLine,selected.Manifest.Files.Select(f=>f.Path)))
+                    + "\n\n현재 파일도 백업하고 Rollback 하시겠습니까?";
+                if (MessageBox.Show(this,prompt,"Rollback 확인",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                Record("Rollback 시작: "+selected.Manifest.Target+" → "+selected.Manifest.Base);
+                string backup = await Task.Run(() => installer.Rollback(exe,selected));
+                Record("Rollback 완료: "+selected.Manifest.Base+" / 버전·파일 해시 확인");
+                Record("Rollback 전 Backup: "+backup);
+                MessageBox.Show(this,"Rollback 및 해시 검증 완료. 자동 실행하지 않습니다.\n\nBackup: "+backup,"Rollback 완료");
+            }
+            catch (Exception ex)
+            {
+                Record("Rollback 실패: "+ex.Message);
+                MessageBox.Show(this,ex.Message,"Rollback 실패",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            }
+            finally { busy = false; RefreshStatus(); }
         }
 
         private async void RecoverPatch(object sender, EventArgs e)
@@ -167,10 +234,11 @@ namespace ActRO.Launcher
             RunStatus state = launcher.GetStatus(targetBox.Text);
             bool pending = PatchInstaller.HasPending(targetBox.Text);
             bool testTarget = false;
-            try { testTarget = Path.GetFileName(Path.GetDirectoryName(targetBox.Text)).StartsWith("TEST_", StringComparison.OrdinalIgnoreCase); } catch { }
+            try { string name = Path.GetFileName(Path.GetDirectoryName(targetBox.Text)); testTarget = name.StartsWith("TEST_", StringComparison.OrdinalIgnoreCase) && name.IndexOf("_Backup_", StringComparison.OrdinalIgnoreCase) < 0; } catch { }
             browse.Enabled = !busy;
             run.Enabled = !busy && !pending && state == RunStatus.Ready;
             update.Enabled = !busy && !pending && testTarget && state == RunStatus.Ready;
+            rollback.Enabled = !busy && !pending && testTarget && state == RunStatus.Ready;
             recover.Enabled = !busy && pending && testTarget && state == RunStatus.Ready;
             status.Text = "상태: " + (busy ? "작업 중" : pending ? "복구 필요" : state == RunStatus.Ready ? "실행 대기" : state == RunStatus.Running ? "실행 중" : state == RunStatus.Missing ? "파일 없음" : "중복/확인 불가");
             status.ForeColor = !pending && (state == RunStatus.Ready || state == RunStatus.Running) ? Color.SeaGreen : Color.Firebrick;
