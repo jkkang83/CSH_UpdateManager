@@ -26,7 +26,7 @@ namespace ActRO.CentralManager
 
         internal MainForm()
         {
-            Text = "ActRO Central Update Manager | Phase 2.3 TEST";
+            Text = "ActRO Central Update Manager | Phase 2.4 TEST";
             Font = new Font("Malgun Gothic", 10F);
             ClientSize = new Size(1250, 600); MinimumSize = new Size(1080, 480);
             StartPosition = FormStartPosition.CenterScreen; BackColor = Color.White;
@@ -54,7 +54,7 @@ namespace ActRO.CentralManager
             AddColumn("Site / 설비", 90); AddColumn("PC 이름", 100); AddColumn("공유 폴더", 185); AddColumn("연결", 85);
             AddColumn("SW Version", 90); AddColumn("Launcher 상태", 110); AddColumn("최근 보고", 85); AddColumn("상세 / 배포 ID", 155); AddColumn("배포 상태", 130);
             panel.Controls.Add(grid);
-            panel.Controls.Add(new Label { Text = "TEST 배포 / Launcher 자동 감지 10초 / 현장 승인 필수 / 자동 설치·실행 없음", Dock = DockStyle.Fill, ForeColor = Color.DimGray });
+            panel.Controls.Add(new Label { Text = "TEST 배포 / Launcher 자동 감지 10초 / 서명된 중앙 승인 / 자동 Update 선택 / 자동 Run 없음", Dock = DockStyle.Fill, ForeColor = Color.DimGray });
             LoadEndpoints();
             timer.Interval = 5000; timer.Tick += (s,e) => Poll();
             Shown += (s,e) => { timer.Start(); Poll(); };
@@ -162,9 +162,9 @@ namespace ActRO.CentralManager
             using (var dlg = new OpenFileDialog { Filter = "시험용 서명 ZIP|*.zip", CheckFileExists = true })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                if (MessageBox.Show(this, "시험용 ZIP 전송 요청 (설치 아님)\n대상: " +
+                if (MessageBox.Show(this, "시험용 중앙 배포 승인\n대상: " +
                     string.Join(", ", selected.Select(ep => ep.Pc)) +
-                    "\n기존 대기 요청은 새 요청으로 교체됩니다. Launcher에서 별도 검증 및 승인해야 합니다.",
+                    "\n자동 Update ON인 PC는 별도 현장 승인 없이 검사 프로그램 정상 종료 후 설치합니다.\n반드시 모든 대상의 검사 종료 가능 및 설비 안전 상태를 확인하세요.\n기존 대기 요청은 새 요청으로 교체됩니다. OFF인 PC는 수동 승인 필요.",
                     "배포 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 deploying = true; deploy.Enabled = add.Enabled = remove.Enabled = false;
                 var path = dlg.FileName;
@@ -194,8 +194,10 @@ namespace ActRO.CentralManager
                             {
                                 try
                                 {
-                                    MonitoringFiles.WriteAtomic(DeploymentFiles.RequestPath(ep.Share, ep.Pc),
-                                        new DeploymentRequest { Id=id, Pc=ep.Pc, Utc=DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Size=size, Sha256=hash });
+                                    var request = new DeploymentRequest { Id=id, Pc=ep.Pc,
+                                        Utc=DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Size=size, Sha256=hash };
+                                    request.Sign();
+                                    MonitoringFiles.WriteAtomic(DeploymentFiles.RequestPath(ep.Share, ep.Pc), request);
                                     results.Add(ep.Pc + ": 요청 등록");
                                 }
                                 catch (Exception ex) { results.Add(ep.Pc + ": 요청 실패 (" + ex.Message + ")"); }
@@ -250,7 +252,7 @@ namespace ActRO.CentralManager
                 "\n배포 결과는 요청 처리 이력이며 현재 SW Version과 별도입니다.";
             row.Cells[8].Style.ForeColor = result.DeployState == "Completed" ? Color.SeaGreen :
                 result.DeployState == "Failed" || result.DeployState == "Interrupted" || result.DeployState == "CheckRequired" ? Color.Firebrick :
-                result.DeployState == "Pending" || result.DeployState == "WaitingReady" || result.DeployState == "AwaitingApproval" ? Color.DarkOrange : Color.Black;
+                result.DeployState == "Pending" || result.DeployState == "WaitingReady" || result.DeployState == "AwaitingApproval" || result.DeployState == "Stopping" ? Color.DarkOrange : Color.Black;
             row.Cells[3].Style.ForeColor = result.Connection == "Online" ? Color.SeaGreen : Color.Firebrick;
         }
 

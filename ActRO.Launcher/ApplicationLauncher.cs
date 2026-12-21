@@ -46,6 +46,31 @@ namespace ActRO.Launcher
             return uncertain ? RunStatus.Ambiguous : same ? RunStatus.Running : RunStatus.Ready;
         }
 
+        // TEST only: close exactly one verified process, never Kill or close by name alone.
+        internal void RequestNormalExit(string path, int timeoutMs)
+        {
+            string full = ValidateTarget(path);
+            if (GetStatus(full) == RunStatus.Ready) return;
+            if (GetStatus(full) != RunStatus.Running)
+                throw new InvalidOperationException("검사 프로세스 상태 확인 불가");
+            var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(ExeName));
+            try
+            {
+                var live = processes.Where(p => !p.HasExited).ToArray();
+                if (live.Length != 1 ||
+                    !string.Equals(Path.GetFullPath(live[0].MainModule.FileName), full, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("정확히 하나의 대상 검사 프로세스만 종료할 수 있습니다.");
+                var process = live[0];
+                if (!process.HasExited && !process.CloseMainWindow() && !process.HasExited)
+                    throw new InvalidOperationException("검사 프로그램 정상 종료 요청 실패");
+                if (!process.WaitForExit(timeoutMs))
+                    throw new TimeoutException("검사 프로그램 정상 종료 시간 초과 / 강제 종료하지 않음");
+                if (GetStatus(full) != RunStatus.Ready)
+                    throw new InvalidOperationException("검사 프로그램 종료 확인 실패");
+            }
+            finally { foreach (var process in processes) process.Dispose(); }
+        }
+
         internal int Start(string path)
         {
             string full = ValidateTarget(path);

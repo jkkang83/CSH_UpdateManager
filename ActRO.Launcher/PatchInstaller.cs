@@ -351,10 +351,17 @@ namespace ActRO.Launcher
                     throw new InvalidDataException("기존 파일 해시 불일치: " + file.Path);
         }
 
-        internal PatchPreview Preview(string exe, string package)
+        internal PatchPreview Preview(string exe, string package, bool allowRunningForPreflight = false)
         {
             string root = TestRoot(exe);
-            EnsureStopped(exe);
+            if (!allowRunningForPreflight) EnsureStopped(exe);
+            else
+            {
+                var status = launcher.GetStatus(exe);
+                if (status != RunStatus.Ready && status != RunStatus.Running)
+                    throw new InvalidOperationException("정확한 검사 프로세스 상태 확인 필요");
+            }
+            // Read-only preflight; Apply always requires stopped and repeats verification.
             if (HasPending(exe)) throw new InvalidOperationException("이전 업데이트 복구가 필요합니다.");
             using (var fs = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read))
             {

@@ -32,7 +32,7 @@ namespace ActRO.Launcher
         private DeploymentReceipt lastReceipt;
         private readonly Timer watchTimer = new Timer();
         private readonly Label watchLabel = new Label();
-        private readonly CheckBox autoPrompt = new CheckBox();
+        private readonly CheckBox autoUpdate = new CheckBox();
         private readonly HashSet<string> prompted = new HashSet<string>(StringComparer.Ordinal);
         private bool watching, choosing;
         private int watchGeneration;
@@ -53,7 +53,7 @@ namespace ActRO.Launcher
             installer = new PatchInstaller(launcher);
             reporter = new StatusReporter(settings.DataDir);
             reportShare = reporter.LoadShare();
-            Text = "ActRO CS-HEAD Launcher | Phase 2.3 Auto Detect (TEST)";
+            Text = "ActRO CS-HEAD Launcher | Phase 2.4 Auto Update (TEST)";
             Font = new Font("Malgun Gothic", 10F);
             ClientSize = new Size(820, 545);
             MinimumSize = new Size(790, 565);
@@ -103,12 +103,26 @@ namespace ActRO.Launcher
             monitorRow.Controls.Add(reportConfig); monitorRow.Controls.Add(receive); monitorRow.Controls.Add(reportLabel);
             layout.Controls.Add(monitorRow);
             var watchRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-            autoPrompt.Text = "자동 승인창 (이번 실행만)";
-            autoPrompt.AutoSize = true; autoPrompt.Margin = new Padding(3, 8, 18, 0);
-            autoPrompt.CheckedChanged += (s, e) => { if (autoPrompt.Checked) WatchDeployment(); };
+            autoUpdate.Text = "자동 Update (이번 실행만 / TEST)";
+            autoUpdate.AutoSize = true; autoUpdate.Margin = new Padding(3, 8, 18, 0);
+            autoUpdate.CheckedChanged += (s, e) =>
+            {
+                if (!autoUpdate.Checked) return;
+                choosing = true;
+                try
+                {
+                    if (MessageBox.Show(this, "이번 Launcher 실행 동안 서명된 중앙 배포를 자동 적용합니다.\n"
+                        + "기존 대기 요청도 대상입니다. TEST 복사본과 설비 안전 상태를 확인하세요.\n"
+                        + "검사 프로그램을 정상 종료하며 강제 종료 및 자동 Run은 하지 않습니다.",
+                        "자동 Update 활성화", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2) != DialogResult.Yes) autoUpdate.Checked = false;
+                }
+                finally { choosing = false; }
+                if (autoUpdate.Checked) WatchDeployment();
+            };
             watchLabel.AutoSize = true; watchLabel.Margin = new Padding(3, 8, 0, 0);
             watchLabel.Text = "배포 자동 감지 대기";
-            watchRow.Controls.Add(autoPrompt); watchRow.Controls.Add(watchLabel);
+            watchRow.Controls.Add(autoUpdate); watchRow.Controls.Add(watchLabel);
             layout.Controls.Add(watchRow);
             layout.Controls.Add(new Label { Text = "실행 이력", Dock = DockStyle.Fill });
             log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.Dock = DockStyle.Fill;
@@ -220,7 +234,7 @@ namespace ActRO.Launcher
             detectedRequest = null;
             if (lastReceipt != null && (lastReceipt.Result == "Pending" || lastReceipt.Result == "WaitingReady"))
                 lastReceipt = null;
-            autoPrompt.Checked = false;
+            autoUpdate.Checked = false;
             watchLabel.Text = reportShare.Length == 0 ? "배포 감지 OFF" : "배포 자동 감지 대기";
             reportTip.SetToolTip(watchLabel, "");
         }
@@ -228,7 +242,7 @@ namespace ActRO.Launcher
         private static bool SameRequest(DeploymentRequest a, DeploymentRequest b)
         {
             return a != null && b != null && a.Id == b.Id && a.Pc == b.Pc &&
-                a.Utc == b.Utc && a.Size == b.Size && a.Sha256 == b.Sha256;
+                a.Schema == b.Schema && a.Utc == b.Utc && a.Size == b.Size && a.Sha256 == b.Sha256 && a.Signature == b.Signature;
         }
 
         private static DeploymentReceipt ReadReceipt(string dataDir, string id)
@@ -297,21 +311,20 @@ namespace ActRO.Launcher
                 }
                 RefreshStatus();
                 bool canReceive = receive.Enabled;
+                bool canAuto = autoUpdate.Checked && CanAutoUpdate();
                 bool terminalAttempt = lastReceipt != null && lastReceipt.Id == id &&
                     (lastReceipt.Result == "Cancelled" || lastReceipt.Result == "Failed" ||
                      lastReceipt.Result == "CheckRequired" || lastReceipt.Result == "Interrupted");
                 if (!terminalAttempt)
-                    lastReceipt = new DeploymentReceipt { Id = id, Result = canReceive ? "Pending" : "WaitingReady" };
+                    lastReceipt = new DeploymentReceipt { Id = id, Result = canReceive || canAuto ? "Pending" : "WaitingReady" };
                 watchLabel.Text = "배포 " + id.Substring(0, 8) + " / " +
                     (terminalAttempt ? lastReceipt.Result + " (수동 재시도)" :
-                    canReceive ? "승인 대기 (중앙 Update)" : "대기 (실행/경로/복구 상태 확인)");
+                    canAuto ? "자동 Update 대기" : canReceive ? "승인 대기 (중앙 Update)" : "대기 (실행/경로/복구 상태 확인)");
                 watchLabel.ForeColor = Color.DarkOrange;
                 if (previous == null || previous.Id != id)
-                    Record("새 중앙 배포 감지: " + id.Substring(0, 8) + " / 설치 전 현장 승인 필요");
-                // Optional, per-session prompt only on the active Launcher; no unsolicited
-                // focus steal, no automatic install, no retry-loop after denial/failure.
-                if (autoPrompt.Checked && canReceive && !terminalAttempt && !prompted.Contains(id) &&
-                    Form.ActiveForm == this && !choosing && Enabled)
+                    Record("새 중앙 배포 감지: " + id.Substring(0, 8) + " / 서명된 중앙 요청");
+                // No focus requirement: session opt-in is the only automatic mode.
+                if (canAuto && !terminalAttempt && !prompted.Contains(id) && !choosing && Enabled)
                     await ReceiveDeploymentCore(detectedRequest);
             }
             catch (Exception ex)
@@ -337,7 +350,8 @@ namespace ActRO.Launcher
 
         private async Task ReceiveDeploymentCore(DeploymentRequest expected)
         {
-            if (busy || choosing || !receive.Enabled) return;
+            bool automatic = expected != null;
+            if (busy || choosing || (automatic ? !autoUpdate.Checked || !CanAutoUpdate() : !receive.Enabled)) return;
             watchGeneration++;
             string exe = targetBox.Text, share = reportShare, cache = null, receiptPath = null;
             DeploymentRequest request = null;
@@ -361,7 +375,7 @@ namespace ActRO.Launcher
                     lastReceipt = MonitoringFiles.Read<DeploymentReceipt>(receiptPath, MonitoringFiles.MaxBytes);
                     if (lastReceipt.Id != request.Id) throw new InvalidDataException("배포 처리 기록 불일치");
                     if (lastReceipt.Result == "Applying") lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Interrupted" };
-                    MessageBox.Show(this, "이미 승인된 요청입니다. 설치 상태를 확인하고 필요하면 새 배포를 요청하세요. " + lastReceipt.Result);
+                    if (!automatic) MessageBox.Show(this, "이미 승인된 요청입니다. 설치 상태를 확인하고 필요하면 새 배포를 요청하세요. " + lastReceipt.Result);
                     return;
                 }
                 lastReceipt = new DeploymentReceipt { Id = request.Id, Result = "Receiving" };
@@ -372,26 +386,25 @@ namespace ActRO.Launcher
                 {
                     string hash = DeploymentFiles.CopyNew(DeploymentFiles.ZipPath(share, request.Id), cache, request.Size);
                     if (hash != request.Sha256) throw new InvalidDataException("전송 ZIP SHA-256 불일치");
-                    return installer.Preview(exe, cache);
+                    return installer.Preview(exe, cache, automatic);
                 });
-                // The user may switch windows while the background download is running.
-                // In automatic mode leave it pending for a deliberate manual click, rather
-                // than surprise the operator with a modal dialog in another application.
-                if (expected != null && (!autoPrompt.Checked || Form.ActiveForm != this))
+                if (automatic)
                 {
-                    lastReceipt = new DeploymentReceipt { Id = request.Id, Result = "Pending" };
-                    Record("자동 승인창 보류: Launcher 비활성 / 중앙 Update 수동 승인 가능");
-                    return;
+                    if (!autoUpdate.Checked) throw new InvalidOperationException("자동 Update가 해제되었습니다.");
+                    Record("중앙 자동 Update 사전 검증 완료: " + preview.Manifest.Base + " → " + preview.Manifest.Target);
                 }
-                lastReceipt = new DeploymentReceipt { Id = request.Id, Result = "AwaitingApproval" };
-                watchLabel.Text = "배포 " + request.Id.Substring(0, 8) + " / 현장 승인 대기";
-                PublishStatus();
-                if (MessageBox.Show(this, "중앙 요청 " + request.Id.Substring(0,8) +
-                    "\n대상: " + exe + "\n" + preview.Manifest.Base + " → " + preview.Manifest.Target +
-                    "\n" + preview.Manifest.Type + " / " + preview.Manifest.Files.Count + "개" +
-                    "\n서명 및 기준 파일 검증 완료. 시험 복사본이며 검사 종료 및 설비 안전 상태를 확인하세요.\n백업 후 설치하시겠습니까?",
-                    "중앙 Update 승인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                { lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Cancelled" }; Record("중앙 Update 취소"); return; }
+                else
+                {
+                    lastReceipt = new DeploymentReceipt { Id = request.Id, Result = "AwaitingApproval" };
+                    watchLabel.Text = "배포 " + request.Id.Substring(0, 8) + " / 현장 승인 대기";
+                    PublishStatus();
+                    if (MessageBox.Show(this, "중앙 요청 " + request.Id.Substring(0,8) +
+                        "\n대상: " + exe + "\n" + preview.Manifest.Base + " → " + preview.Manifest.Target +
+                        "\n" + preview.Manifest.Type + " / " + preview.Manifest.Files.Count + "개" +
+                        "\n서명 및 기준 파일 검증 완료. 시험 복사본이며 검사 종료 및 설비 안전 상태를 확인하세요.\n백업 후 설치하시겠습니까?",
+                        "중앙 Update 승인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    { lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Cancelled" }; Record("중앙 Update 취소"); return; }
+                }
                 request.Validate(Environment.MachineName);
                 // Reject a request replaced while downloading or awaiting approval.
                 var current = await Task.Run(() => MonitoringFiles.Read<DeploymentRequest>(
@@ -408,6 +421,22 @@ namespace ActRO.Launcher
                     stream.Flush(true);
                 }
                 claimed = true;
+                if (automatic && launcher.GetStatus(exe) != RunStatus.Ready)
+                {
+                    lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Stopping" };
+                    watchLabel.Text = "배포 " + request.Id.Substring(0, 8) + " / 정상 종료 요청";
+                    Record("검사 프로그램 정상 종료 요청 (최대 30초, 강제 종료 없음)");
+                    PublishStatus();
+                    await Task.Run(() => launcher.RequestNormalExit(exe, 30000));
+                    Record("검사 프로그램 종료 확인");
+                    // A replacement or expired command after shutdown aborts installation.
+                    current = await Task.Run(() => MonitoringFiles.Read<DeploymentRequest>(
+                        DeploymentFiles.RequestPath(share, Environment.MachineName), MonitoringFiles.MaxBytes));
+                    if (current == null) throw new InvalidDataException("배포 요청 없음");
+                    current.Validate(Environment.MachineName);
+                    if (!SameRequest(current, request))
+                        throw new InvalidDataException("종료 중 배포 요청 변경: 설치 중단");
+                }
                 lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Applying" };
                 watchLabel.Text = "배포 " + request.Id.Substring(0, 8) + " / 설치 중";
                 PublishStatus();
@@ -416,17 +445,17 @@ namespace ActRO.Launcher
                 lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Completed" };
                 MonitoringFiles.WriteAtomic(receiptPath, lastReceipt);
                 Record("중앙 Update 완료: " + preview.Manifest.Target + " / Backup: " + backup);
-                MessageBox.Show(this, "Update 검증 완료. 자동 실행하지 않습니다.\nBackup: " + backup);
+                if (!automatic) MessageBox.Show(this, "Update 검증 완료. 자동 실행하지 않습니다.\nBackup: " + backup);
             }
             catch (Exception ex)
             {
                 if (request != null && DeploymentFiles.ValidId(request.Id))
                 {
-                    lastReceipt = new DeploymentReceipt { Id=request.Id, Result=installed ? "CheckRequired" : "Failed" };
+                    lastReceipt = new DeploymentReceipt { Id=request.Id, Result=installed || PatchInstaller.HasPending(exe) ? "CheckRequired" : "Failed" };
                     if (claimed) try { MonitoringFiles.WriteAtomic(receiptPath, lastReceipt); } catch { }
                 }
                 Record("중앙 Update 실패: " + ex.Message);
-                if (expected == null || Form.ActiveForm == this)
+                if (!automatic)
                     MessageBox.Show(this, ex.Message, "중앙 Update 실패");
             }
             finally
@@ -524,6 +553,20 @@ namespace ActRO.Launcher
             finally { busy = false; RefreshStatus(); }
         }
 
+        private bool CanAutoUpdate()
+        {
+            if (busy || reportShare.Length == 0 || PatchInstaller.HasPending(targetBox.Text)) return false;
+            try
+            {
+                string name = Path.GetFileName(Path.GetDirectoryName(targetBox.Text));
+                if (!name.StartsWith("TEST_", StringComparison.OrdinalIgnoreCase) ||
+                    name.IndexOf("_Backup_", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+                var state = launcher.GetStatus(targetBox.Text);
+                return state == RunStatus.Ready || state == RunStatus.Running;
+            }
+            catch { return false; }
+        }
+
         private void RefreshStatus()
         {
             RunStatus state = launcher.GetStatus(targetBox.Text);
@@ -535,7 +578,7 @@ namespace ActRO.Launcher
             update.Enabled = !busy && !pending && testTarget && state == RunStatus.Ready;
             rollback.Enabled = !busy && !pending && testTarget && state == RunStatus.Ready;
             receive.Enabled = update.Enabled && reportShare.Length != 0;
-            autoPrompt.Enabled = !busy && testTarget && reportShare.Length != 0;
+            autoUpdate.Enabled = !busy && testTarget && reportShare.Length != 0;
             recover.Enabled = !busy && pending && testTarget && state == RunStatus.Ready;
             status.Text = "상태: " + (busy ? "작업 중" : pending ? "복구 필요" : state == RunStatus.Ready ? "실행 대기" : state == RunStatus.Running ? "실행 중" : state == RunStatus.Missing ? "파일 없음" : "중복/확인 불가");
             status.ForeColor = !pending && (state == RunStatus.Ready || state == RunStatus.Running) ? Color.SeaGreen : Color.Firebrick;
@@ -576,7 +619,7 @@ namespace ActRO.Launcher
             if (closed || reporting || reportShare.Length == 0) return;
             string share = reportShare;
             var snapshot = new PcStatus { Pc = Environment.MachineName, Utc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
-                SwVersion = reportVersion, State = reportState,
+                SwVersion = reportVersion, State = reportState, AutoUpdate = autoUpdate.Checked,
                 DeployId = lastReceipt == null ? null : lastReceipt.Id,
                 DeployResult = lastReceipt == null ? null : lastReceipt.Result };
             reporting = true;

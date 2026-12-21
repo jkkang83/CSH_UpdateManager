@@ -42,10 +42,11 @@ namespace ActRO.CentralManager
             if (age < -15) return Failure("Clock error", "PC 시간 차이 확인");
             if (age > 20) return Failure("Stale", "20초 이상 상태 보고 없음 (Launcher/네트워크 확인)");
             bool validDeployment = DeploymentFiles.ValidId(status.DeployId) &&
-                new HashSet<string>{"Pending","WaitingReady","Receiving","AwaitingApproval","Applying","Completed","Failed","Cancelled","Interrupted","CheckRequired"}.Contains(status.DeployResult);
+                new HashSet<string>{"Pending","WaitingReady","Receiving","AwaitingApproval","Stopping","Applying","Completed","Failed","Cancelled","Interrupted","CheckRequired"}.Contains(status.DeployResult);
             return new MonitorResult { Connection = "Online", Version = status.SwVersion, State = status.State,
                 DeployState = validDeployment ? status.DeployResult : "-",
                 ReportTime = reported.ToLocalTime().ToString("HH:mm:ss"), Detail = "수신 " + Math.Max(0, (int)age) + "초 전" +
+                    (status.AutoUpdate.HasValue ? (status.AutoUpdate.Value ? " / Auto ON" : " / Auto OFF") : "") +
                     (validDeployment ? " / " + status.DeployId.Substring(0,8) : "") };
         }
 

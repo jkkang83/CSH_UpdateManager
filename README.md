@@ -49,3 +49,6 @@
 
 ### Phase 2.3 자동 감지 및 승인 (TEST)
 Launcher가 10초마다 승인된 공유 경로의 PC별 배포 요청만 조회합니다. 기본은 알림 + 중앙 Update 수동 승인, 선택적으로 이번 실행 동안 활성 Launcher 창에서 자동 승인창을 열 수 있습니다. 검사 중/복구 필요/비시험 경로에서는 설치하지 않으며 모든 설치는 서명·기준 해시 검증 및 작업자 승인 후 실행합니다. [시험 절차](ActRO.CentralManager/PHASE2_3_AUTO_DETECT_TEST.md)를 참조하세요.
+
+### Phase 2.4 중앙 승인 자동 Update (TEST)
+이번 Launcher 실행 동안 자동 Update를 켠 PC는 서명된 중앙 요청과 패키지를 검증한 뒤 정상 종료(필요한 경우) 및 설치를 진행합니다. 기본 OFF, 정상 종료 최대 30초, 강제 종료/자동 Run 없음. 중앙 Manager도 기존 공개 인증서와 관리자 개인 키를 이용해 요청을 자동 서명합니다. [시험 절차](ActRO.CentralManager/PHASE2_4_AUTO_UPDATE_TEST.md)를 참조하세요.

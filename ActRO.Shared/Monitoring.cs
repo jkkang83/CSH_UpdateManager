@@ -16,6 +16,7 @@ namespace ActRO.Monitoring
         [DataMember(Name = "launcherState", IsRequired = true)] public string State;
         [DataMember(Name = "deployId", EmitDefaultValue=false)] public string DeployId;
         [DataMember(Name = "deployResult", EmitDefaultValue=false)] public string DeployResult;
+        [DataMember(Name = "autoUpdate", EmitDefaultValue=false)] public bool? AutoUpdate;
     }
 
     internal static class MonitoringFiles
