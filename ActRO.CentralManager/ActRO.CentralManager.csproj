@@ -57,6 +57,7 @@
     </Compile>
     <Compile Include="Endpoint.cs" />
     <Compile Include="..\ActRO.Shared\Monitoring.cs"><Link>Monitoring.cs</Link></Compile>
+    <Compile Include="..\ActRO.Shared\Deployment.cs"><Link>Deployment.cs</Link></Compile>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

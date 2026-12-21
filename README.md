@@ -43,3 +43,6 @@
 
 ## 제한
 대상 프레임워크는 현장 PC 구성 미확인 상태에서 제안한 .NET Framework 4.8. 실제 Windows 빌드 및 설비 테스트는 아직 수행하지 않음.
+
+### Phase 2.2 중앙 배포 (TEST)
+선택 PC에 ZIP과 요청을 전달하고, 각 Launcher에서 '중앙 Update'를 눌러 기존 서명·해시·버전 검증 및 작업자 승인 후 TEST_ 복사본에만 설치합니다. 중앙 전송 성공은 설치 성공을 의미하지 않습니다. [시험 절차](ActRO.CentralManager/PHASE2_DEPLOY_TEST.md)를 참조하세요.

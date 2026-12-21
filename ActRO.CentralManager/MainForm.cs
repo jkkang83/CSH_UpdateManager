@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ActRO.Monitoring;
@@ -20,11 +21,12 @@ namespace ActRO.CentralManager
         private readonly Dictionary<Endpoint, DateTime> inFlight = new Dictionary<Endpoint, DateTime>();
         private readonly string config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ActRO", "CentralManager", "endpoints.json");
-        private bool closed, settingsOk = true;
+        private bool closed, settingsOk = true, deploying;
+        private readonly Button deploy = new Button();
 
         internal MainForm()
         {
-            Text = "ActRO Central Update Manager | Phase 2.1 TEST";
+            Text = "ActRO Central Update Manager | Phase 2.2 TEST";
             Font = new Font("Malgun Gothic", 10F);
             ClientSize = new Size(1090, 600); MinimumSize = new Size(970, 480);
             StartPosition = FormStartPosition.CenterScreen; BackColor = Color.White;
@@ -42,16 +44,17 @@ namespace ActRO.CentralManager
             add.BackColor = Color.FromArgb(0,87,166); add.ForeColor = Color.White; add.FlatStyle = FlatStyle.Flat;
             remove.Text = "선택 삭제"; remove.Size = new Size(125, 38); remove.Click += RemoveEndpoint;
             refresh.Text = "새로 고침"; refresh.Size = new Size(125, 38); refresh.Click += (s,e) => Poll();
-            actions.Controls.AddRange(new Control[]{add, remove, refresh});
+            deploy.Text = "선택 PC 배포"; deploy.Size = new Size(150, 38); deploy.Click += DeploySelected;
+            actions.Controls.AddRange(new Control[]{add, remove, refresh, deploy});
             panel.Controls.Add(actions);
             grid.Dock = DockStyle.Fill; grid.ReadOnly = true; grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false;
-            grid.AllowUserToResizeRows = false; grid.RowHeadersVisible = false; grid.MultiSelect = false;
+            grid.AllowUserToResizeRows = false; grid.RowHeadersVisible = false; grid.MultiSelect = true;
             grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect; grid.BackgroundColor = Color.White;
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill; grid.RowTemplate.Height = 34;
             AddColumn("Site / 설비", 90); AddColumn("PC 이름", 100); AddColumn("공유 폴더", 185); AddColumn("연결", 85);
             AddColumn("SW Version", 90); AddColumn("Launcher 상태", 110); AddColumn("최근 보고", 85); AddColumn("상세", 170);
             panel.Controls.Add(grid);
-            panel.Controls.Add(new Label { Text = "조회 전용 / 5초마다 갱신 / 20초 초과 Stale / 상태 정보는 참고용 (설비 안전 승인 아님)", Dock = DockStyle.Fill, ForeColor = Color.DimGray });
+            panel.Controls.Add(new Label { Text = "TEST 배포 / 현장 승인 필수 / 5초 갱신 / 20초 초과 Stale / 자동 설치·실행 없음", Dock = DockStyle.Fill, ForeColor = Color.DimGray });
             LoadEndpoints();
             timer.Interval = 5000; timer.Tick += (s,e) => Poll();
             Shown += (s,e) => { timer.Start(); Poll(); };
@@ -102,7 +105,7 @@ namespace ActRO.CentralManager
 
         private void AddEndpoint(object sender, EventArgs e)
         {
-            if (!settingsOk) return;
+            if (!settingsOk || deploying) return;
             if (endpoints.Count >= 20) { MessageBox.Show(this, "이번 시험 버전은 최대 20대입니다."); return; }
             using (var dialog = new Form { Text = "시험 PC 등록", Font = Font, StartPosition = FormStartPosition.CenterParent,
                 ClientSize = new Size(620, 230), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false })
@@ -136,7 +139,7 @@ namespace ActRO.CentralManager
 
         private void RemoveEndpoint(object sender, EventArgs e)
         {
-            if (!settingsOk || grid.SelectedRows.Count != 1) return;
+            if (!settingsOk || deploying || grid.SelectedRows.Count != 1) return;
             var row = grid.SelectedRows[0];
             var endpoint = rows.FirstOrDefault(x => x.Value == row).Key;
             if (endpoint == null || MessageBox.Show(this, "등록만 삭제합니다. 원격 파일은 변경하지 않습니다.", "등록 삭제",
@@ -147,6 +150,64 @@ namespace ActRO.CentralManager
                 endpoints.Remove(endpoint); rows.Remove(endpoint); grid.Rows.Remove(row); UpdateSummary();
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "삭제 실패"); }
+        }
+
+        private async void DeploySelected(object sender, EventArgs e)
+        {
+            if (deploying || !settingsOk) return;
+            var selected = endpoints.Where(ep => rows[ep].Selected).ToList();
+            if (selected.Count == 0) { MessageBox.Show(this, "대상 PC를 선택하세요 (Ctrl / Shift 다중 선택)."); return; }
+            if (selected.Any(ep => Convert.ToString(rows[ep].Cells[3].Value) != "Online"))
+            { MessageBox.Show(this, "Online PC만 선택하세요."); return; }
+            using (var dlg = new OpenFileDialog { Filter = "시험용 서명 ZIP|*.zip", CheckFileExists = true })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (MessageBox.Show(this, "시험용 ZIP 전송 요청 (설치 아님)\n대상: " +
+                    string.Join(", ", selected.Select(ep => ep.Pc)) +
+                    "\n기존 대기 요청은 새 요청으로 교체됩니다. Launcher에서 별도 검증 및 승인해야 합니다.",
+                    "배포 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                deploying = true; deploy.Enabled = add.Enabled = remove.Enabled = false;
+                var path = dlg.FileName;
+                var id = Guid.NewGuid().ToString("N");
+                try
+                {
+                    var report = await Task.Run(() =>
+                    {
+                        var results = new List<string>();
+                        long size = new FileInfo(path).Length;
+                        foreach (var group in selected.GroupBy(ep => ep.Share, StringComparer.OrdinalIgnoreCase))
+                        {
+                            string target = DeploymentFiles.ZipPath(group.Key, id), temp = target + ".tmp";
+                            string hash;
+                            try
+                            {
+                                hash = DeploymentFiles.CopyNew(path, temp, size);
+                                File.Move(temp, target);
+                            }
+                            catch (Exception ex)
+                            {
+                                results.AddRange(group.Select(ep => ep.Pc + ": 전송 실패 (" + ex.Message + ")"));
+                                continue;
+                            }
+                            finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
+                            foreach (var ep in group)
+                            {
+                                try
+                                {
+                                    MonitoringFiles.WriteAtomic(DeploymentFiles.RequestPath(ep.Share, ep.Pc),
+                                        new DeploymentRequest { Id=id, Pc=ep.Pc, Utc=DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Size=size, Sha256=hash });
+                                    results.Add(ep.Pc + ": 요청 등록");
+                                }
+                                catch (Exception ex) { results.Add(ep.Pc + ": 요청 실패 (" + ex.Message + ")"); }
+                            }
+                        }
+                        return string.Join(Environment.NewLine, results);
+                    });
+                    if (!closed) MessageBox.Show(this, "배포 ID: " + id.Substring(0,8) + "\n" + report + "\n설치 결과는 Launcher 보고에서 확인하세요.", "배포 전송 결과");
+                }
+                catch (Exception ex) { if (!closed) MessageBox.Show(this, ex.Message, "배포 실패"); }
+                finally { deploying = false; if (!closed) deploy.Enabled = add.Enabled = remove.Enabled = settingsOk; }
+            }
         }
 
         private void Poll()

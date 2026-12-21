@@ -27,6 +27,8 @@ namespace ActRO.Launcher
         private readonly Timer reportTimer = new Timer();
         private readonly Label reportLabel = new Label();
         private readonly Button reportConfig = new Button();
+        private readonly Button receive = new Button();
+        private DeploymentReceipt lastReceipt;
         private readonly ToolTip reportTip = new ToolTip();
         private string reportShare;
         private bool reporting, closed;
@@ -37,7 +39,7 @@ namespace ActRO.Launcher
             installer = new PatchInstaller(launcher);
             reporter = new StatusReporter(settings.DataDir);
             reportShare = reporter.LoadShare();
-            Text = "ActRO CS-HEAD Launcher | Phase 2.1 Status Monitor (TEST)";
+            Text = "ActRO CS-HEAD Launcher | Phase 2.2 Deployment (TEST)";
             Font = new Font("Malgun Gothic", 10F);
             ClientSize = new Size(820, 500);
             MinimumSize = new Size(790, 520);
@@ -82,7 +84,8 @@ namespace ActRO.Launcher
             reportConfig.Text = "중앙 연결 설정"; reportConfig.Size = new Size(138, 32);
             reportConfig.Click += ConfigureReporting;
             reportLabel.AutoSize = true; reportLabel.Margin = new Padding(8, 8, 0, 0);
-            monitorRow.Controls.Add(reportConfig); monitorRow.Controls.Add(reportLabel);
+            receive.Text = "중앙 Update"; receive.Size = new Size(128, 32); receive.Click += ReceiveDeployment;
+            monitorRow.Controls.Add(reportConfig); monitorRow.Controls.Add(receive); monitorRow.Controls.Add(reportLabel);
             layout.Controls.Add(monitorRow);
             layout.Controls.Add(new Label { Text = "실행 이력", Dock = DockStyle.Fill });
             log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.Dock = DockStyle.Fill;
@@ -169,6 +172,82 @@ namespace ActRO.Launcher
             }
         }
 
+
+        private async void ReceiveDeployment(object sender, EventArgs e)
+        {
+            if (busy || !receive.Enabled) return;
+            string exe = targetBox.Text, share = reportShare, cache = null, receiptPath = null;
+            DeploymentRequest request = null;
+            bool claimed = false, installed = false;
+            busy = true; RefreshStatus();
+            try
+            {
+                request = await Task.Run(() => MonitoringFiles.Read<DeploymentRequest>(
+                    DeploymentFiles.RequestPath(share, Environment.MachineName), MonitoringFiles.MaxBytes));
+                request.Validate(Environment.MachineName);
+                string receipts = Path.Combine(settings.DataDir, "DeploymentReceipts");
+                Directory.CreateDirectory(receipts);
+                receiptPath = Path.Combine(receipts, request.Id + ".json");
+                if (File.Exists(receiptPath))
+                {
+                    lastReceipt = MonitoringFiles.Read<DeploymentReceipt>(receiptPath, MonitoringFiles.MaxBytes);
+                    if (lastReceipt.Id != request.Id) throw new InvalidDataException("배포 처리 기록 불일치");
+                    if (lastReceipt.Result == "Applying") lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Interrupted" };
+                    MessageBox.Show(this, "이미 승인된 요청입니다. 설치 상태를 확인하고 필요하면 새 배포를 요청하세요. " + lastReceipt.Result);
+                    return;
+                }
+                cache = Path.Combine(settings.DataDir, "receive_" + Guid.NewGuid().ToString("N") + ".zip");
+                var preview = await Task.Run(() =>
+                {
+                    string hash = DeploymentFiles.CopyNew(DeploymentFiles.ZipPath(share, request.Id), cache, request.Size);
+                    if (hash != request.Sha256) throw new InvalidDataException("전송 ZIP SHA-256 불일치");
+                    return installer.Preview(exe, cache);
+                });
+                if (MessageBox.Show(this, "중앙 요청 " + request.Id.Substring(0,8) +
+                    "\n대상: " + exe + "\n" + preview.Manifest.Base + " → " + preview.Manifest.Target +
+                    "\n" + preview.Manifest.Type + " / " + preview.Manifest.Files.Count + "개" +
+                    "\n서명 및 기준 파일 검증 완료. 시험 복사본이며 검사 종료 및 설비 안전 상태를 확인하세요.\n백업 후 설치하시겠습니까?",
+                    "중앙 Update 승인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                { lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Cancelled" }; Record("중앙 Update 취소"); return; }
+                request.Validate(Environment.MachineName);
+                // Reject a request replaced while downloading or awaiting approval.
+                var current = await Task.Run(() => MonitoringFiles.Read<DeploymentRequest>(
+                    DeploymentFiles.RequestPath(share, Environment.MachineName), MonitoringFiles.MaxBytes));
+                current.Validate(Environment.MachineName);
+                if (current.Id != request.Id || current.Sha256 != request.Sha256 || current.Size != request.Size)
+                    throw new InvalidDataException("배포 요청이 변경되었습니다. 다시 확인하세요.");
+                // Atomic exclusive receipt before modifying the inspection installation.
+                using (var stream = new FileStream(receiptPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(DeploymentReceipt))
+                        .WriteObject(stream, new DeploymentReceipt { Id=request.Id, Result="Applying" });
+                    stream.Flush(true);
+                }
+                claimed = true;
+                lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Applying" };
+                string backup = await Task.Run(() => installer.Apply(exe, cache, preview));
+                installed = true;
+                lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Completed" };
+                MonitoringFiles.WriteAtomic(receiptPath, lastReceipt);
+                Record("중앙 Update 완료: " + preview.Manifest.Target + " / Backup: " + backup);
+                MessageBox.Show(this, "Update 검증 완료. 자동 실행하지 않습니다.\nBackup: " + backup);
+            }
+            catch (Exception ex)
+            {
+                if (request != null && DeploymentFiles.ValidId(request.Id))
+                {
+                    lastReceipt = new DeploymentReceipt { Id=request.Id, Result=installed ? "CheckRequired" : "Failed" };
+                    if (claimed) try { MonitoringFiles.WriteAtomic(receiptPath, lastReceipt); } catch { }
+                }
+                Record("중앙 Update 실패: " + ex.Message);
+                MessageBox.Show(this, ex.Message, "중앙 Update 실패");
+            }
+            finally
+            {
+                if (cache != null) try { File.Delete(cache); } catch { }
+                busy = false; RefreshStatus(); PublishStatus();
+            }
+        }
 
         private RollbackCandidate SelectRollback(System.Collections.Generic.List<RollbackCandidate> candidates)
         {
@@ -262,6 +341,7 @@ namespace ActRO.Launcher
             run.Enabled = !busy && !pending && state == RunStatus.Ready;
             update.Enabled = !busy && !pending && testTarget && state == RunStatus.Ready;
             rollback.Enabled = !busy && !pending && testTarget && state == RunStatus.Ready;
+            receive.Enabled = update.Enabled && reportShare.Length != 0;
             recover.Enabled = !busy && pending && testTarget && state == RunStatus.Ready;
             status.Text = "상태: " + (busy ? "작업 중" : pending ? "복구 필요" : state == RunStatus.Ready ? "실행 대기" : state == RunStatus.Running ? "실행 중" : state == RunStatus.Missing ? "파일 없음" : "중복/확인 불가");
             status.ForeColor = !pending && (state == RunStatus.Ready || state == RunStatus.Running) ? Color.SeaGreen : Color.Firebrick;
@@ -301,7 +381,9 @@ namespace ActRO.Launcher
             if (closed || reporting || reportShare.Length == 0) return;
             string share = reportShare;
             var snapshot = new PcStatus { Pc = Environment.MachineName, Utc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
-                SwVersion = reportVersion, State = reportState };
+                SwVersion = reportVersion, State = reportState,
+                DeployId = lastReceipt == null ? null : lastReceipt.Id,
+                DeployResult = lastReceipt == null ? null : lastReceipt.Result };
             reporting = true;
             reportLabel.Text = "중앙 보고 전송 중";
             try

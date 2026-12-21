@@ -42,7 +42,9 @@ namespace ActRO.CentralManager
             if (age < -15) return Failure("Clock error", "PC 시간 차이 확인");
             if (age > 20) return Failure("Stale", "20초 이상 상태 보고 없음 (Launcher/네트워크 확인)");
             return new MonitorResult { Connection = "Online", Version = status.SwVersion, State = status.State,
-                ReportTime = reported.ToLocalTime().ToString("HH:mm:ss"), Detail = "수신 " + Math.Max(0, (int)age) + "초 전" };
+                ReportTime = reported.ToLocalTime().ToString("HH:mm:ss"), Detail = "수신 " + Math.Max(0, (int)age) + "초 전" +
+                    (DeploymentFiles.ValidId(status.DeployId) && new HashSet<string>{"Applying","Completed","Failed","Cancelled","Interrupted","CheckRequired"}.Contains(status.DeployResult)
+                    ? " / " + status.DeployId.Substring(0,8) + " " + status.DeployResult : "") };
         }
 
         internal static MonitorResult Read(Endpoint endpoint)
