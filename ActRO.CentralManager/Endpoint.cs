@@ -25,9 +25,9 @@ namespace ActRO.CentralManager
 
     internal sealed class MonitorResult
     {
-        public string Connection, Version, State, Detail, ReportTime;
+        public string Connection, Version, State, Detail, ReportTime, DeployState;
         internal static MonitorResult Failure(string connection, string detail)
-        { return new MonitorResult { Connection = connection, Version = "-", State = "-", Detail = detail, ReportTime = "-" }; }
+        { return new MonitorResult { Connection = connection, Version = "-", State = "-", Detail = detail, ReportTime = "-", DeployState = "-" }; }
 
         internal static MonitorResult FromStatus(PcStatus status, string expectedPc, DateTime now)
         {
@@ -41,10 +41,12 @@ namespace ActRO.CentralManager
             double age = (now - reported).TotalSeconds;
             if (age < -15) return Failure("Clock error", "PC 시간 차이 확인");
             if (age > 20) return Failure("Stale", "20초 이상 상태 보고 없음 (Launcher/네트워크 확인)");
+            bool validDeployment = DeploymentFiles.ValidId(status.DeployId) &&
+                new HashSet<string>{"Pending","WaitingReady","Receiving","AwaitingApproval","Applying","Completed","Failed","Cancelled","Interrupted","CheckRequired"}.Contains(status.DeployResult);
             return new MonitorResult { Connection = "Online", Version = status.SwVersion, State = status.State,
+                DeployState = validDeployment ? status.DeployResult : "-",
                 ReportTime = reported.ToLocalTime().ToString("HH:mm:ss"), Detail = "수신 " + Math.Max(0, (int)age) + "초 전" +
-                    (DeploymentFiles.ValidId(status.DeployId) && new HashSet<string>{"Applying","Completed","Failed","Cancelled","Interrupted","CheckRequired"}.Contains(status.DeployResult)
-                    ? " / " + status.DeployId.Substring(0,8) + " " + status.DeployResult : "") };
+                    (validDeployment ? " / " + status.DeployId.Substring(0,8) : "") };
         }
 
         internal static MonitorResult Read(Endpoint endpoint)

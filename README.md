@@ -46,3 +46,6 @@
 
 ### Phase 2.2 중앙 배포 (TEST)
 선택 PC에 ZIP과 요청을 전달하고, 각 Launcher에서 '중앙 Update'를 눌러 기존 서명·해시·버전 검증 및 작업자 승인 후 TEST_ 복사본에만 설치합니다. 중앙 전송 성공은 설치 성공을 의미하지 않습니다. [시험 절차](ActRO.CentralManager/PHASE2_DEPLOY_TEST.md)를 참조하세요.
+
+### Phase 2.3 자동 감지 및 승인 (TEST)
+Launcher가 10초마다 승인된 공유 경로의 PC별 배포 요청만 조회합니다. 기본은 알림 + 중앙 Update 수동 승인, 선택적으로 이번 실행 동안 활성 Launcher 창에서 자동 승인창을 열 수 있습니다. 검사 중/복구 필요/비시험 경로에서는 설치하지 않으며 모든 설치는 서명·기준 해시 검증 및 작업자 승인 후 실행합니다. [시험 절차](ActRO.CentralManager/PHASE2_3_AUTO_DETECT_TEST.md)를 참조하세요.

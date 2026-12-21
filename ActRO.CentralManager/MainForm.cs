@@ -26,9 +26,9 @@ namespace ActRO.CentralManager
 
         internal MainForm()
         {
-            Text = "ActRO Central Update Manager | Phase 2.2 TEST";
+            Text = "ActRO Central Update Manager | Phase 2.3 TEST";
             Font = new Font("Malgun Gothic", 10F);
-            ClientSize = new Size(1090, 600); MinimumSize = new Size(970, 480);
+            ClientSize = new Size(1250, 600); MinimumSize = new Size(1080, 480);
             StartPosition = FormStartPosition.CenterScreen; BackColor = Color.White;
             var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(20) };
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
@@ -52,9 +52,9 @@ namespace ActRO.CentralManager
             grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect; grid.BackgroundColor = Color.White;
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill; grid.RowTemplate.Height = 34;
             AddColumn("Site / 설비", 90); AddColumn("PC 이름", 100); AddColumn("공유 폴더", 185); AddColumn("연결", 85);
-            AddColumn("SW Version", 90); AddColumn("Launcher 상태", 110); AddColumn("최근 보고", 85); AddColumn("상세", 170);
+            AddColumn("SW Version", 90); AddColumn("Launcher 상태", 110); AddColumn("최근 보고", 85); AddColumn("상세 / 배포 ID", 155); AddColumn("배포 상태", 130);
             panel.Controls.Add(grid);
-            panel.Controls.Add(new Label { Text = "TEST 배포 / 현장 승인 필수 / 5초 갱신 / 20초 초과 Stale / 자동 설치·실행 없음", Dock = DockStyle.Fill, ForeColor = Color.DimGray });
+            panel.Controls.Add(new Label { Text = "TEST 배포 / Launcher 자동 감지 10초 / 현장 승인 필수 / 자동 설치·실행 없음", Dock = DockStyle.Fill, ForeColor = Color.DimGray });
             LoadEndpoints();
             timer.Interval = 5000; timer.Tick += (s,e) => Poll();
             Shown += (s,e) => { timer.Start(); Poll(); };
@@ -99,7 +99,7 @@ namespace ActRO.CentralManager
         private void Insert(Endpoint endpoint)
         {
             endpoints.Add(endpoint);
-            int idx = grid.Rows.Add(endpoint.Site, endpoint.Pc, endpoint.Share, "대기", "-", "-", "-", "");
+            int idx = grid.Rows.Add(endpoint.Site, endpoint.Pc, endpoint.Share, "대기", "-", "-", "-", "", "-");
             rows.Add(endpoint, grid.Rows[idx]);
         }
 
@@ -245,6 +245,12 @@ namespace ActRO.CentralManager
             if (!rows.TryGetValue(endpoint, out row)) return;
             row.Cells[3].Value = result.Connection; row.Cells[4].Value = result.Version;
             row.Cells[5].Value = result.State; row.Cells[6].Value = result.ReportTime; row.Cells[7].Value = result.Detail;
+            row.Cells[8].Value = result.DeployState ?? "-";
+            row.Cells[8].ToolTipText = (result.DeployState ?? "-") + " / " + result.Detail +
+                "\n배포 결과는 요청 처리 이력이며 현재 SW Version과 별도입니다.";
+            row.Cells[8].Style.ForeColor = result.DeployState == "Completed" ? Color.SeaGreen :
+                result.DeployState == "Failed" || result.DeployState == "Interrupted" || result.DeployState == "CheckRequired" ? Color.Firebrick :
+                result.DeployState == "Pending" || result.DeployState == "WaitingReady" || result.DeployState == "AwaitingApproval" ? Color.DarkOrange : Color.Black;
             row.Cells[3].Style.ForeColor = result.Connection == "Online" ? Color.SeaGreen : Color.Firebrick;
         }
 
