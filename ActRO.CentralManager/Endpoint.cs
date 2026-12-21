@@ -25,7 +25,8 @@ namespace ActRO.CentralManager
 
     internal sealed class MonitorResult
     {
-        public string Connection, Version, State, Detail, ReportTime, DeployState;
+        public string Connection, Version, State, Detail, ReportTime, DeployState, DeployId, TargetVersion, DeployDetail, RunResult;
+        public bool? AutoRun;
         internal static MonitorResult Failure(string connection, string detail)
         { return new MonitorResult { Connection = connection, Version = "-", State = "-", Detail = detail, ReportTime = "-", DeployState = "-" }; }
 
@@ -45,8 +46,13 @@ namespace ActRO.CentralManager
                 new HashSet<string>{"Pending","WaitingReady","Receiving","AwaitingApproval","Stopping","Applying","Completed","Failed","Cancelled","Interrupted","CheckRequired"}.Contains(status.DeployResult);
             return new MonitorResult { Connection = "Online", Version = status.SwVersion, State = status.State,
                 DeployState = validDeployment ? status.DeployResult : "-",
+                DeployId = validDeployment ? status.DeployId : null, AutoRun = status.AutoRun,
+                TargetVersion = validDeployment ? status.TargetVersion : null,
+                DeployDetail = validDeployment ? status.DeployDetail : null,
+                RunResult = validDeployment && new HashSet<string>{"NotRequested","Starting","Started","RunFailed","RunCheckRequired"}.Contains(status.RunResult) ? status.RunResult : null,
                 ReportTime = reported.ToLocalTime().ToString("HH:mm:ss"), Detail = "수신 " + Math.Max(0, (int)age) + "초 전" +
                     (status.AutoUpdate.HasValue ? (status.AutoUpdate.Value ? " / Auto ON" : " / Auto OFF") : "") +
+                    (status.AutoRun.HasValue ? (status.AutoRun.Value ? " / Run ON" : " / Run OFF") : "") +
                     (validDeployment ? " / " + status.DeployId.Substring(0,8) : "") };
         }
 

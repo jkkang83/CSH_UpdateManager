@@ -45,6 +45,7 @@
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Runtime.Serialization" />
@@ -56,6 +57,7 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Endpoint.cs" />
+    <Compile Include="DeploymentHistory.cs" />
     <Compile Include="..\ActRO.Shared\Monitoring.cs"><Link>Monitoring.cs</Link></Compile>
     <Compile Include="..\ActRO.Shared\Deployment.cs"><Link>Deployment.cs</Link></Compile>
   </ItemGroup>

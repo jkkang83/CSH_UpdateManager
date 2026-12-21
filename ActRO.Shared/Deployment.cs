@@ -13,14 +13,15 @@ namespace ActRO.Monitoring
     [DataContract]
     internal sealed class DeploymentRequest
     {
-        [DataMember(IsRequired=true)] public int Schema = 2;
+        [DataMember(IsRequired=true)] public int Schema = 3;
         [DataMember(IsRequired=true)] public string Id, Pc, Utc, Sha256;
         [DataMember(IsRequired=true)] public long Size;
         [DataMember(IsRequired=true)] public string Signature;
+        [DataMember(EmitDefaultValue=false)] public bool AllowAutoRun;
         private void ValidateFields(string pc)
         {
             DateTime utc;
-            if (Schema != 2 || !DeploymentFiles.ValidId(Id) ||
+            if ((Schema != 2 && Schema != 3) || (Schema == 2 && AllowAutoRun) || !DeploymentFiles.ValidId(Id) ||
                 !string.Equals(Pc, pc, StringComparison.OrdinalIgnoreCase) ||
                 Pc == null || !Regex.IsMatch(Pc, @"^[A-Za-z0-9][A-Za-z0-9-]{0,62}\z") ||
                 Sha256 == null || !Regex.IsMatch(Sha256, @"^[a-f0-9]{64}\z") ||
@@ -33,11 +34,13 @@ namespace ActRO.Monitoring
         // Domain separation: a package signature cannot authorize a deployment.
         private byte[] SignedBytes()
         {
-            return Encoding.UTF8.GetBytes(string.Join("\n", "ActRO.DeploymentRequest.v2",
-                Id, Pc, Utc, Size.ToString(CultureInfo.InvariantCulture), Sha256));
+            string fields = string.Join("\n", Schema == 2 ? "ActRO.DeploymentRequest.v2" : "ActRO.DeploymentRequest.v3",
+                Id, Pc, Utc, Size.ToString(CultureInfo.InvariantCulture), Sha256);
+            if (Schema == 3) fields += AllowAutoRun ? "\n1" : "\n0";
+            return Encoding.UTF8.GetBytes(fields);
         }
 
-        private static X509Certificate2 Trusted()
+        internal static X509Certificate2 Trusted()
         {
             string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TrustedSigner.cer");
             if (!File.Exists(path)) throw new FileNotFoundException("TrustedSigner.cer를 실행 폴더에 배치하세요.", path);
@@ -103,6 +106,7 @@ namespace ActRO.Monitoring
     internal sealed class DeploymentReceipt
     {
         [DataMember(IsRequired=true)] public string Id, Result;
+        [DataMember(EmitDefaultValue=false)] public string TargetVersion, Detail, RunResult;
     }
 
     internal static class DeploymentFiles

@@ -377,6 +377,17 @@ namespace ActRO.Launcher
             }
         }
 
+        internal void VerifyInstalledForRun(string exe, PatchPreview preview)
+        {
+            string root = TestRoot(exe);
+            EnsureStopped(exe);
+            if (HasPending(exe) || ProductVersion(exe) != preview.Manifest.Target)
+                throw new InvalidOperationException("설치 버전 또는 복구 상태 확인 필요");
+            foreach (var file in preview.Manifest.Files)
+                if (FileHash(Path.Combine(root, file.Path)) != file.After)
+                    throw new InvalidDataException("자동 Run 직전 해시 불일치: " + file.Path);
+        }
+
         // Backup directory is a unique sibling of the test Release, on the same volume.
         internal string Apply(string exe, string package, PatchPreview preview)
         {

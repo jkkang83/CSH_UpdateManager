@@ -52,3 +52,6 @@ Launcher가 10초마다 승인된 공유 경로의 PC별 배포 요청만 조회
 
 ### Phase 2.4 중앙 승인 자동 Update (TEST)
 이번 Launcher 실행 동안 자동 Update를 켠 PC는 서명된 중앙 요청과 패키지를 검증한 뒤 정상 종료(필요한 경우) 및 설치를 진행합니다. 기본 OFF, 정상 종료 최대 30초, 강제 종료/자동 Run 없음. 중앙 Manager도 기존 공개 인증서와 관리자 개인 키를 이용해 요청을 자동 서명합니다. [시험 절차](ActRO.CentralManager/PHASE2_4_AUTO_UPDATE_TEST.md)를 참조하세요.
+
+### Phase 2.5 중앙 배포 이력 / 자동 Run (TEST)
+서명 ZIP 기준/목표 버전 확인, 최근 배포 진행률, PC별 이력 및 CSV, 실패 PC 선택을 지원합니다. 자동 Run은 별도 TEST 옵션과 서명된 중앙 허용이 모두 필요하며, 실제 검사 안전/정상 상태는 자동 판정하지 않습니다. [시험 절차](ActRO.CentralManager/PHASE2_5_HISTORY_AUTO_RUN_TEST.md)를 참조하세요.
