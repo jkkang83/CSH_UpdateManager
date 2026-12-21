@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Globalization;
+using ActRO.Monitoring;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -21,22 +23,33 @@ namespace ActRO.Launcher
         private readonly TextBox log = new TextBox();
         private readonly Timer timer = new Timer();
         private bool busy;
+        private readonly StatusReporter reporter;
+        private readonly Timer reportTimer = new Timer();
+        private readonly Label reportLabel = new Label();
+        private readonly Button reportConfig = new Button();
+        private readonly ToolTip reportTip = new ToolTip();
+        private string reportShare;
+        private bool reporting, closed;
+        private string reportState = "확인 중", reportVersion = "-";
 
         internal MainForm()
         {
             installer = new PatchInstaller(launcher);
-            Text = "ActRO CS-HEAD Launcher | Phase 1 Test Update / Rollback";
+            reporter = new StatusReporter(settings.DataDir);
+            reportShare = reporter.LoadShare();
+            Text = "ActRO CS-HEAD Launcher | Phase 2.1 Status Monitor (TEST)";
             Font = new Font("Malgun Gothic", 10F);
-            ClientSize = new Size(780, 450);
-            MinimumSize = new Size(730, 475);
+            ClientSize = new Size(820, 500);
+            MinimumSize = new Size(790, 520);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.White;
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(22) };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(22) };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(layout);
@@ -65,14 +78,24 @@ namespace ActRO.Launcher
             var refresh = new Button { Text = "상태 확인", Size = new Size(100, 42) };
             refresh.Click += (s, e) => RefreshStatus(); actions.Controls.Add(refresh);
             layout.Controls.Add(actions);
+            var monitorRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
+            reportConfig.Text = "중앙 연결 설정"; reportConfig.Size = new Size(138, 32);
+            reportConfig.Click += ConfigureReporting;
+            reportLabel.AutoSize = true; reportLabel.Margin = new Padding(8, 8, 0, 0);
+            monitorRow.Controls.Add(reportConfig); monitorRow.Controls.Add(reportLabel);
+            layout.Controls.Add(monitorRow);
             layout.Controls.Add(new Label { Text = "실행 이력", Dock = DockStyle.Fill });
             log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.Dock = DockStyle.Fill;
             layout.Controls.Add(log);
             timer.Interval = 2000; timer.Tick += (s, e) => RefreshStatus(); timer.Start();
             FormClosing += (s, e) => { if (busy) e.Cancel = true; };
-            FormClosed += (s, e) => { timer.Stop(); timer.Dispose(); };
+            reportTimer.Interval = 5000;
+            reportTimer.Tick += (s, e) => PublishStatus();
+            FormClosed += (s, e) => { closed = true; timer.Stop(); timer.Dispose(); reportTimer.Stop(); reportTimer.Dispose(); reportTip.Dispose(); };
             RefreshStatus();
             Record("Launcher 시작 (TEST_ 복사본만 업데이트 가능 / 강제 종료 없음)");
+            reportLabel.Text = reportShare.Length == 0 ? "중앙 보고 OFF" : "중앙 보고 연결 대기";
+            Shown += (s, e) => { reportTimer.Start(); PublishStatus(); };
         }
 
         private void Browse(object sender, EventArgs e)
@@ -242,7 +265,58 @@ namespace ActRO.Launcher
             recover.Enabled = !busy && pending && testTarget && state == RunStatus.Ready;
             status.Text = "상태: " + (busy ? "작업 중" : pending ? "복구 필요" : state == RunStatus.Ready ? "실행 대기" : state == RunStatus.Running ? "실행 중" : state == RunStatus.Missing ? "파일 없음" : "중복/확인 불가");
             status.ForeColor = !pending && (state == RunStatus.Ready || state == RunStatus.Running) ? Color.SeaGreen : Color.Firebrick;
-            version.Text = "SW Version: " + launcher.GetFileVersion(targetBox.Text);
+            string currentVersion = launcher.GetFileVersion(targetBox.Text);
+            reportVersion = busy ? "-" : currentVersion;
+            reportState = busy ? "Busy" : pending ? "RecoveryRequired" : state.ToString();
+            version.Text = "SW Version: " + currentVersion;
+        }
+
+        private void ConfigureReporting(object sender, EventArgs e)
+        {
+            if (busy) { MessageBox.Show(this, "현재 작업이 끝난 뒤 설정하세요."); return; }
+            using (var dialog = new Form { Text = "중앙 상태 보고 설정 (시험용)", Font = Font, StartPosition = FormStartPosition.CenterParent,
+                ClientSize = new Size(590, 175), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false })
+            {
+                var label = new Label { Left = 16, Top = 15, Width = 558, Height = 48,
+                    Text = "PC 이름: " + Environment.MachineName + "\n승인된 상태 공유 폴더 UNC 경로 (빈칸: 보고 OFF)" };
+                var box = new TextBox { Left = 16, Top = 68, Width = 558, Text = reportShare };
+                var save = new Button { Left = 360, Top = 113, Width = 100, Height = 36, Text = "저장" };
+                var cancel = new Button { Left = 470, Top = 113, Width = 104, Height = 36, Text = "취소", DialogResult = DialogResult.Cancel };
+                dialog.Controls.AddRange(new Control[] { label, box, save, cancel });
+                dialog.AcceptButton = save; dialog.CancelButton = cancel;
+                save.Click += (s, a) =>
+                {
+                    try { reporter.SaveShare(box.Text); reportShare = reporter.LoadShare(); dialog.DialogResult = DialogResult.OK; }
+                    catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "설정 실패"); }
+                };
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            }
+            reportLabel.Text = reportShare.Length == 0 ? "중앙 보고 OFF" : "중앙 보고 연결 대기";
+            reportTip.SetToolTip(reportLabel, "");
+            PublishStatus();
+        }
+
+        private async void PublishStatus()
+        {
+            if (closed || reporting || reportShare.Length == 0) return;
+            string share = reportShare;
+            var snapshot = new PcStatus { Pc = Environment.MachineName, Utc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+                SwVersion = reportVersion, State = reportState };
+            reporting = true;
+            reportLabel.Text = "중앙 보고 전송 중";
+            try
+            {
+                await Task.Run(() => reporter.Publish(share, snapshot));
+                if (!closed && reportShare == share) { reportLabel.Text = "중앙 보고 OK (" + DateTime.Now.ToString("HH:mm:ss") + ")"; reportTip.SetToolTip(reportLabel, share); }
+            }
+            catch (Exception ex)
+            {
+                if (!closed && reportShare == share) { reportLabel.Text = "중앙 보고 실패 (마우스로 상세 확인)"; reportTip.SetToolTip(reportLabel, ex.Message); }
+            }
+            finally
+            {
+                reporting = false;
+            }
         }
 
         private void Record(string message)

@@ -59,6 +59,8 @@
     <Compile Include="ApplicationLauncher.cs" />
     <Compile Include="LauncherSettings.cs" />
     <Compile Include="PatchInstaller.cs" />
+    <Compile Include="StatusReporter.cs" />
+    <Compile Include="..\ActRO.Shared\Monitoring.cs"><Link>Monitoring.cs</Link></Compile>
     <None Include="App.config" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

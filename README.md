@@ -1,4 +1,9 @@
-# ActRO CS-HEAD Update Manager – Phase 1 / Launcher MVP
+# ActRO CS-HEAD Update Manager – Phase 2.1 / Status Monitor
+
+2026-12-21: 연구소 상태 조회 개발 착수. 자세한 시험 절차: [PHASE2_MONITOR_TEST.md](ActRO.CentralManager/PHASE2_MONITOR_TEST.md).
+1단계 Local Patch/Full Update, Rollback, 서명 검증 정상 경로 시험 완료 (12/18).
+아래 내용은 Phase 1 초기 개발 이력이며 최신 기능 범위와는 다를 수 있다.
+
 개발 시작 버전 (2026-12-17)
 
 ## 이번 구현 범위
