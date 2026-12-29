@@ -13,14 +13,14 @@ namespace ActRO.Launcher
 {
     internal sealed class MainForm : Form
     {
-        private readonly ApplicationLauncher launcher = new ApplicationLauncher();
+        private readonly LocalOperations launcher = new LocalOperations();
+        private readonly Button prepare = new Button();
         private readonly LauncherSettings settings = new LauncherSettings();
         private readonly TextBox targetBox = new TextBox();
         private readonly Label status = new Label();
         private readonly Label version = new Label();
         private readonly Button run = new Button();
         private readonly Button update = new Button(), rollback = new Button(), recover = new Button(), browse = new Button();
-        private readonly PatchInstaller installer;
         private readonly TextBox log = new TextBox();
         private readonly Timer timer = new Timer();
         private bool busy;
@@ -46,17 +46,17 @@ namespace ActRO.Launcher
         private readonly ToolTip reportTip = new ToolTip();
         private string reportShare;
         private bool reporting, closed;
+        private string lastReportError;
         private string reportState = "확인 중", reportVersion = "-";
 
         internal MainForm()
         {
-            installer = new PatchInstaller(launcher);
             reporter = new StatusReporter(settings.DataDir);
             reportShare = reporter.LoadShare();
-            Text = "ActRO CS-HEAD Launcher | Phase 2.5 Auto Update / Run (TEST)";
+            Text = "ActRO CS-HEAD Launcher | Phase 2.6.2 One-Click Setup / Auto Update / Run (TEST)";
             Font = new Font("Malgun Gothic", 10F);
-            ClientSize = new Size(900, 585);
-            MinimumSize = new Size(790, 565);
+            ClientSize = new Size(1050, 620);
+            MinimumSize = new Size(1000, 600);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.White;
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10, Padding = new Padding(22) };
@@ -95,6 +95,8 @@ namespace ActRO.Launcher
             actions.Controls.Add(update); actions.Controls.Add(rollback); actions.Controls.Add(recover);
             var refresh = new Button { Text = "상태 확인", Size = new Size(100, 42) };
             refresh.Click += (s, e) => RefreshStatus(); actions.Controls.Add(refresh);
+            prepare.Text = "설치 / 관리자 준비"; prepare.Size = new Size(160, 42); prepare.Click += PrepareWorker;
+            actions.Controls.Add(prepare);
             layout.Controls.Add(actions);
             var monitorRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
             reportConfig.Text = "중앙 연결 설정"; reportConfig.Size = new Size(138, 32);
@@ -154,9 +156,9 @@ namespace ActRO.Launcher
             watchTimer.Interval = 10000;
             watchTimer.Tick += (s, e) => WatchDeployment();
             FormClosed += (s, e) => { closed = true; timer.Stop(); timer.Dispose(); reportTimer.Stop(); reportTimer.Dispose();
-                watchTimer.Stop(); watchTimer.Dispose(); reportTip.Dispose(); };
+                watchTimer.Stop(); watchTimer.Dispose(); reportTip.Dispose(); launcher.Dispose(); };
             RefreshStatus();
-            Record("Launcher 시작 (TEST_ 복사본만 업데이트 가능 / 강제 종료 없음)");
+            Record("Launcher 일반 권한 시작 (관리자 작업 준비 필요 / TEST_ 복사본만 업데이트 / 강제 종료 없음)");
             reportLabel.Text = reportShare.Length == 0 ? "중앙 보고 OFF" : "중앙 보고 연결 대기";
             Shown += (s, e) => { reportTimer.Start(); watchTimer.Start(); PublishStatus(); WatchDeployment(); };
         }
@@ -170,22 +172,41 @@ namespace ActRO.Launcher
                 try
                 {
                     string path = ApplicationLauncher.ValidateTarget(dialog.FileName);
-                    settings.SaveTarget(path); targetBox.Text = path; ResetWatch(); Record("실행 경로 설정: " + path);
+                    settings.SaveTarget(path); launcher.Dispose(); targetBox.Text = path; ResetWatch(); Record("실행 경로 설정: " + path);
                 }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "경로 설정 실패"); }
             }
             RefreshStatus();
         }
 
-        private void Run(object sender, EventArgs e)
+        private async void PrepareWorker(object sender, EventArgs e)
         {
-            if (busy || PatchInstaller.HasPending(targetBox.Text)) return;
+            if (busy || launcher.Ready) return;
+            string exe = targetBox.Text;
+            if (MessageBox.Show(this, "이 Launcher 실행 동안 선택한 검사 프로그램에만 관리자 작업을 허용합니다.\n"
+                + "최초 설치 또는 경로 변경 시 선택된 TEST 폴더의 소유권/쓰기 권한을 보호합니다. 검사 프로그램을 종료하고 TEST 폴더의 별도 백업을 확인하세요.\n"
+                + "Helper 설치 및 등록은 자동으로 진행되며 중앙 통신은 일반 권한으로 유지합니다.\n대상: " + exe,
+                "관리자 작업 준비", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            busy = true; RefreshStatus();
+            try
+            {
+                await Task.Run(() => launcher.Enable(exe));
+                Record("관리자 Helper 설치/등록 확인 및 준비 완료 / 이번 실행만");
+            }
+            catch (Exception ex) { Record("관리자 Helper 준비 실패: " + ex.GetBaseException().Message); MessageBox.Show(this, ex.GetBaseException().Message, "준비 실패"); }
+            finally { busy = false; RefreshStatus(); PublishStatus(); }
+        }
+
+        private async void Run(object sender, EventArgs e)
+        {
+            if (busy || !launcher.Ready || PatchInstaller.HasPending(targetBox.Text)) return;
             busy = true; RefreshStatus();
             try
             {
                 //if (MessageBox.Show(this, "검사 설비가 프로그램 실행 가능한 상태인지 확인하셨습니까?", "실행 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 //    return;
-                int pid = launcher.Start(targetBox.Text);
+                string exe = targetBox.Text;
+                int pid = await Task.Run(() => launcher.Start(exe));
                 Record("프로세스 시작 요청 성공 (PID " + pid + "). 검사 정상 여부는 별도 확인 필요.");
             }
             catch (Exception ex) { Record("실행 실패: " + ex.Message); MessageBox.Show(this, ex.Message, "실행 실패", MessageBoxButtons.OK, MessageBoxIcon.Error); }
@@ -204,7 +225,7 @@ namespace ActRO.Launcher
                 try
                 {
                     Record("시험용 ZIP 서명 및 해시 검증: " + Path.GetFileName(package));
-                    var preview = await Task.Run(() => installer.Preview(exe, package));
+                    var preview = await Task.Run(() => launcher.Preview(exe, package));
                     bool full = preview.Manifest.Type == "full";
                     string files = full ? "Full (EXE/DLL 전체): " + preview.Manifest.Files.Count + "개 / "
                         + (preview.Manifest.Files.Sum(f=>f.Size)/1048576.0).ToString("N1") + " MB\n설정 및 Resources 유지"
@@ -217,7 +238,7 @@ namespace ActRO.Launcher
                     if (MessageBox.Show(this, prompt, "시험용 Update 확인", MessageBoxButtons.YesNo,
                         MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                     { Record("사용자 취소"); return; }
-                    string backup = await Task.Run(() => installer.Apply(exe, package, preview));
+                    string backup = await Task.Run(() => launcher.Apply(exe, package, preview));
                     Record("Update 완료: " + preview.Manifest.Target + " / 서명·신규 버전·파일 해시 확인");
                     Record("Backup: " + backup);
                     MessageBox.Show(this, "파일 업데이트 및 검증 완료.\n자동 실행하지 않습니다.\n"
@@ -411,7 +432,7 @@ namespace ActRO.Launcher
                 {
                     string hash = DeploymentFiles.CopyNew(DeploymentFiles.ZipPath(share, request.Id), cache, request.Size);
                     if (hash != request.Sha256) throw new InvalidDataException("전송 ZIP SHA-256 불일치");
-                    return installer.Preview(exe, cache, automatic);
+                    return launcher.Preview(exe, cache, automatic, request);
                 });
                 targetVersion = preview.Manifest.Target;
                 if (automatic)
@@ -447,13 +468,13 @@ namespace ActRO.Launcher
                     stream.Flush(true);
                 }
                 claimed = true;
-                if (automatic && launcher.GetStatus(exe) != RunStatus.Ready)
+                if (automatic && await Task.Run(() => launcher.GetStatus(exe)) != RunStatus.Ready)
                 {
                     lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Stopping", TargetVersion=targetVersion };
                     watchLabel.Text = "배포 " + request.Id.Substring(0, 8) + " / 정상 종료 요청";
                     Record("검사 프로그램 정상 종료 요청 (최대 30초, 강제 종료 없음)");
                     PublishStatus();
-                    await Task.Run(() => launcher.RequestNormalExit(exe, 30000));
+                    await Task.Run(() => launcher.RequestNormalExit(exe, request));
                     Record("검사 프로그램 종료 확인");
                     // A replacement or expired command after shutdown aborts installation.
                     current = await Task.Run(() => MonitoringFiles.Read<DeploymentRequest>(
@@ -466,7 +487,7 @@ namespace ActRO.Launcher
                 lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Applying", TargetVersion=targetVersion };
                 watchLabel.Text = "배포 " + request.Id.Substring(0, 8) + " / 설치 중";
                 PublishStatus();
-                string backup = await Task.Run(() => installer.Apply(exe, cache, preview));
+                string backup = await Task.Run(() => launcher.Apply(exe, cache, preview, request));
                 installed = true;
                 lastReceipt = new DeploymentReceipt { Id=request.Id, Result="Completed", TargetVersion=targetVersion,
                     RunResult=startAfter ? "Starting" : "NotRequested" };
@@ -488,18 +509,17 @@ namespace ActRO.Launcher
                             if (latest == null) throw new InvalidDataException("배포 요청 없음");
                             latest.Validate(Environment.MachineName);
                             if (!SameRequest(request, latest)) throw new InvalidDataException("배포 변경: 자동 Run 중단");
-                            installer.VerifyInstalledForRun(exe, preview);
-                            return launcher.Start(exe);
+                            return launcher.AutoStart(exe, request);
                         });
                         started = true;
                         Record("자동 Run 시작 요청 성공 (PID " + pid + "). 검사 정상 여부는 별도 확인 필요.");
                         await Task.Delay(1500);
-                        lastReceipt.RunResult = launcher.GetStatus(exe) == RunStatus.Running ? "Started" : "RunCheckRequired";
+                        lastReceipt.RunResult = await Task.Run(() => launcher.GetStatus(exe)) == RunStatus.Running ? "Started" : "RunCheckRequired";
                         if (lastReceipt.RunResult != "Started") lastReceipt.Detail = "시작 후 프로세스 상태 확인 필요";
                     }
                     catch (Exception ex)
                     {
-                        lastReceipt.RunResult = started ? "RunCheckRequired" : "RunFailed";
+                        lastReceipt.RunResult = started || ex is WorkerConnectionException ? "RunCheckRequired" : "RunFailed";
                         lastReceipt.Detail = LimitDetail(ex.Message);
                         Record("자동 Run 확인 필요: " + ex.Message);
                     }
@@ -511,7 +531,7 @@ namespace ActRO.Launcher
             {
                 if (request != null && DeploymentFiles.ValidId(request.Id))
                 {
-                    lastReceipt = new DeploymentReceipt { Id=request.Id, Result=installed || PatchInstaller.HasPending(exe) ? "CheckRequired" : "Failed",
+                    lastReceipt = new DeploymentReceipt { Id=request.Id, Result=installed || (claimed && ex is WorkerConnectionException) || PatchInstaller.HasPending(exe) ? "CheckRequired" : "Failed",
                         TargetVersion=targetVersion, Detail=LimitDetail(ex.Message), RunResult=installed && startAfter ? "RunCheckRequired" : null };
                     if (claimed) try { MonitoringFiles.WriteAtomic(receiptPath, lastReceipt); } catch { }
                 }
@@ -564,7 +584,7 @@ namespace ActRO.Launcher
             busy = true; RefreshStatus();
             try
             {
-                var candidates = await Task.Run(() => installer.FindRollbackCandidates(exe));
+                var candidates = await Task.Run(() => launcher.FindRollbackCandidates(exe));
                 if (candidates.Count == 0)
                 {
                     Record("Rollback: 현재 버전과 일치하는 검증된 백업 없음");
@@ -581,7 +601,7 @@ namespace ActRO.Launcher
                 if (MessageBox.Show(this,prompt,"Rollback 확인",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 Record("Rollback 시작: "+selected.Manifest.Target+" → "+selected.Manifest.Base);
-                string backup = await Task.Run(() => installer.Rollback(exe,selected));
+                string backup = await Task.Run(() => launcher.Rollback(exe,selected));
                 Record("Rollback 완료: "+selected.Manifest.Base+" / 버전·파일 해시 확인");
                 Record("Rollback 전 Backup: "+backup);
                 MessageBox.Show(this,"Rollback 및 해시 검증 완료. 자동 실행하지 않습니다.\n\nBackup: "+backup,"Rollback 완료");
@@ -603,7 +623,7 @@ namespace ActRO.Launcher
             {
                 if (MessageBox.Show(this, "중단된 업데이트의 기존 백업으로 복구합니다. 검사 프로그램이 종료된 상태인지 확인하세요.",
                     "복구 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-                await Task.Run(() => installer.Recover(exe));
+                await Task.Run(() => launcher.Recover(exe));
                 Record("중단된 업데이트 복구 완료 / 기존 버전 및 해시 확인");
             }
             catch (Exception ex)
@@ -616,7 +636,7 @@ namespace ActRO.Launcher
 
         private bool CanAutoUpdate()
         {
-            if (busy || reportShare.Length == 0 || PatchInstaller.HasPending(targetBox.Text)) return false;
+            if (busy || !launcher.Ready || reportShare.Length == 0 || PatchInstaller.HasPending(targetBox.Text)) return false;
             try
             {
                 string name = Path.GetFileName(Path.GetDirectoryName(targetBox.Text));
@@ -630,18 +650,24 @@ namespace ActRO.Launcher
 
         private void RefreshStatus()
         {
-            RunStatus state = launcher.GetStatus(targetBox.Text);
+            // A long-running Helper RPC must not block the UI or the 5-second SMB report timer.
+            bool ready = launcher.Ready;
+            RunStatus state = busy ? RunStatus.Ambiguous : launcher.GetStatus(targetBox.Text);
+            ready = launcher.Ready;
+            if (!ready && !busy && autoUpdate.Checked) { autoUpdate.Checked = false; autoRun.Checked = false; }
+            prepare.Enabled = !busy && !ready;
+            prepare.Text = ready ? "관리자 준비 완료" : "설치 / 관리자 준비";
             bool pending = PatchInstaller.HasPending(targetBox.Text);
             bool testTarget = false;
             try { string name = Path.GetFileName(Path.GetDirectoryName(targetBox.Text)); testTarget = name.StartsWith("TEST_", StringComparison.OrdinalIgnoreCase) && name.IndexOf("_Backup_", StringComparison.OrdinalIgnoreCase) < 0; } catch { }
             browse.Enabled = !busy;
-            run.Enabled = !busy && !pending && state == RunStatus.Ready;
-            update.Enabled = !busy && !pending && testTarget && state == RunStatus.Ready;
-            rollback.Enabled = !busy && !pending && testTarget && state == RunStatus.Ready;
+            run.Enabled = !busy && ready && !pending && state == RunStatus.Ready;
+            update.Enabled = !busy && ready && !pending && testTarget && state == RunStatus.Ready;
+            rollback.Enabled = !busy && ready && !pending && testTarget && state == RunStatus.Ready;
             receive.Enabled = update.Enabled && reportShare.Length != 0;
-            autoUpdate.Enabled = !busy && testTarget && reportShare.Length != 0;
+            autoUpdate.Enabled = !busy && ready && testTarget && reportShare.Length != 0;
             autoRun.Enabled = autoUpdate.Enabled && autoUpdate.Checked && !pending;
-            recover.Enabled = !busy && pending && testTarget && state == RunStatus.Ready;
+            recover.Enabled = !busy && ready && pending && testTarget && state == RunStatus.Ready;
             status.Text = "상태: " + (busy ? "작업 중" : pending ? "복구 필요" : state == RunStatus.Ready ? "실행 대기" : state == RunStatus.Running ? "실행 중" : state == RunStatus.Missing ? "파일 없음" : "중복/확인 불가");
             status.ForeColor = !pending && (state == RunStatus.Ready || state == RunStatus.Running) ? Color.SeaGreen : Color.Firebrick;
             string currentVersion = launcher.GetFileVersion(targetBox.Text);
@@ -692,11 +718,11 @@ namespace ActRO.Launcher
             try
             {
                 await Task.Run(() => reporter.Publish(share, snapshot));
-                if (!closed && reportShare == share) { reportLabel.Text = "중앙 보고 OK (" + DateTime.Now.ToString("HH:mm:ss") + ")"; reportTip.SetToolTip(reportLabel, share); }
+                if (!closed && reportShare == share) { reportLabel.Text = "중앙 보고 OK (" + DateTime.Now.ToString("HH:mm:ss") + ")"; reportTip.SetToolTip(reportLabel, share); lastReportError = null; }
             }
             catch (Exception ex)
             {
-                if (!closed && reportShare == share) { reportLabel.Text = "중앙 보고 실패 (마우스로 상세 확인)"; reportTip.SetToolTip(reportLabel, ex.Message); }
+                if (!closed && reportShare == share) { reportLabel.Text = "중앙 보고 실패 (마우스로 상세 확인)"; reportTip.SetToolTip(reportLabel, ex.Message); if (lastReportError != ex.Message) { lastReportError = ex.Message; Record("중앙 보고 실패: " + ex.Message); } }
             }
             finally
             {

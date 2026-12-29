@@ -55,3 +55,14 @@ Launcher가 10초마다 승인된 공유 경로의 PC별 배포 요청만 조회
 
 ### Phase 2.5 중앙 배포 이력 / 자동 Run (TEST)
 서명 ZIP 기준/목표 버전 확인, 최근 배포 진행률, PC별 이력 및 CSV, 실패 PC 선택을 지원합니다. 자동 Run은 별도 TEST 옵션과 서명된 중앙 허용이 모두 필요하며, 실제 검사 안전/정상 상태는 자동 판정하지 않습니다. [시험 절차](ActRO.CentralManager/PHASE2_5_HISTORY_AUTO_RUN_TEST.md)를 참조하세요.
+
+### Phase 2.6 Launcher 권한 분리 (TEST)
+일반 권한 Launcher의 중앙 통신과 세션 단위 관리자 Helper의 로컬 작업을 분리합니다. 최초 1회 UAC 승인 후 기존 자동 Update/Run을 수행하도록 구성하며 보호된 시험용 설치 경로와 승인 서명을 유지합니다. [시험 및 설치 절차](ActRO.Launcher/PHASE2_6_PRIVILEGE_TEST.md)를 참조하세요. Windows 현장 검증 전입니다.
+
+
+### Phase 2.6.1 기존 TEST Release 경로 유지 (TEST)
+검사 프로그램 경로를 변경하지 않고 관리자 등록/보호 후 기존 자동 Update 및 Run을 사용합니다. [설치 및 검증 절차](ActRO.Launcher/PHASE2_6_1_TEST_KR.md).
+
+
+### Phase 2.6.2 One-Click Setup (TEST)
+Launcher 버튼에서 최초 보호 Helper 설치 및 등록을 진행합니다. [설치 및 시험 절차](ActRO.Launcher/PHASE2_6_2_TEST_KR.md).

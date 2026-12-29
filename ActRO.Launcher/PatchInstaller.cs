@@ -40,17 +40,19 @@ namespace ActRO.Launcher
         [DataMember(IsRequired=true)] public UpdateManifest Manifest;
     }
 
+    [DataContract]
     internal sealed class PatchPreview
     {
-        public UpdateManifest Manifest;
-        public string PackageHash;
+        [DataMember] public UpdateManifest Manifest;
+        [DataMember] public string PackageHash;
     }
 
+    [DataContract]
     internal sealed class RollbackCandidate
     {
-        public string Directory;
-        public UpdateManifest Manifest;
-        public string ManifestHash;
+        [DataMember] public string Directory;
+        [DataMember] public UpdateManifest Manifest;
+        [DataMember] public string ManifestHash;
         public override string ToString()
         {
             return (Manifest.Type == "full" ? "Full " : "Patch ") + Manifest.Target + " → " + Manifest.Base + "    (" + Path.GetFileName(Directory) + ")";
@@ -64,7 +66,16 @@ namespace ActRO.Launcher
         private static readonly HashSet<string> Allowed = new HashSet<string>(
             new[] { "CSH030Ex.exe", "FAutoLearn.dll" }, StringComparer.OrdinalIgnoreCase);
         private readonly ApplicationLauncher launcher;
-        internal PatchInstaller(ApplicationLauncher launcher) { this.launcher = launcher; }
+        private readonly string backupRoot;
+        internal PatchInstaller(ApplicationLauncher launcher, string backupRoot = null)
+        {
+            this.launcher = launcher;
+            this.backupRoot = backupRoot;
+        }
+        private string BackupParent(string root)
+        {
+            return backupRoot ?? Path.GetDirectoryName(root);
+        }
 
         private static bool FullPathAllowed(string path)
         {
@@ -388,13 +399,13 @@ namespace ActRO.Launcher
                     throw new InvalidDataException("자동 Run 직전 해시 불일치: " + file.Path);
         }
 
-        // Backup directory is a unique sibling of the test Release, on the same volume.
+        // Phase 2.6.1 uses a protected backup parent, on the same volume.
         internal string Apply(string exe, string package, PatchPreview preview)
         {
             string root = TestRoot(exe);
             EnsureStopped(exe);
             if (HasPending(exe)) throw new InvalidOperationException("이전 업데이트 복구가 필요합니다.");
-            string backup = Path.Combine(Path.GetDirectoryName(root),
+            string backup = Path.Combine(BackupParent(root),
                 Path.GetFileName(root) + "_Backup_" + preview.Manifest.Base + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + Guid.NewGuid().ToString("N").Substring(0,8));
             string marker = Path.Combine(root, Marker);
             bool pending = false;
@@ -474,10 +485,10 @@ namespace ActRO.Launcher
         }
 
 
-        private static RollbackCandidate ReadRollbackCandidate(string root, string backup)
+        private RollbackCandidate ReadRollbackCandidate(string root, string backup)
         {
             backup = Path.GetFullPath(backup);
-            if (!string.Equals(Path.GetDirectoryName(backup),Path.GetDirectoryName(root),StringComparison.OrdinalIgnoreCase)
+            if (!string.Equals(Path.GetDirectoryName(backup),BackupParent(root),StringComparison.OrdinalIgnoreCase)
                 || !Path.GetFileName(backup).StartsWith(Path.GetFileName(root)+"_Backup_",StringComparison.OrdinalIgnoreCase))
                 throw new IOException("다른 Release의 백업 폴더입니다.");
             SafeDir(backup);
@@ -534,7 +545,7 @@ namespace ActRO.Launcher
             EnsureStopped(exe);
             if (HasPending(exe)) throw new InvalidOperationException("중단된 작업을 먼저 복구하세요.");
             var list = new List<RollbackCandidate>();
-            foreach (string directory in Directory.EnumerateDirectories(Path.GetDirectoryName(root),Path.GetFileName(root)+"_Backup_*"))
+            foreach (string directory in Directory.EnumerateDirectories(BackupParent(root),Path.GetFileName(root)+"_Backup_*"))
             {
                 try { list.Add(ReadRollbackCandidate(root,directory)); }
                 catch (InvalidDataException) { } // incompatible or corrupted backup
@@ -568,7 +579,7 @@ namespace ActRO.Launcher
                 }).ToList()
             };
             ValidateManifest(reverse,true);
-            string backup = Path.Combine(Path.GetDirectoryName(root),
+            string backup = Path.Combine(BackupParent(root),
                 Path.GetFileName(root)+"_Backup_"+reverse.Base+"_Rollback_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")
                 +"_"+Guid.NewGuid().ToString("N").Substring(0,8));
             string marker = Path.Combine(root,Marker);
@@ -650,7 +661,7 @@ namespace ActRO.Launcher
             if (j == null || string.IsNullOrWhiteSpace(j.Backup)) throw new IOException("복구 기록 오류");
             ValidateManifest(j.Manifest, true);
             string backup = Path.GetFullPath(j.Backup);
-            if (!string.Equals(Path.GetDirectoryName(backup),Path.GetDirectoryName(root),StringComparison.OrdinalIgnoreCase)
+            if (!string.Equals(Path.GetDirectoryName(backup),BackupParent(root),StringComparison.OrdinalIgnoreCase)
                 || !Path.GetFileName(backup).StartsWith(Path.GetFileName(root)+"_Backup_",StringComparison.OrdinalIgnoreCase))
                 throw new IOException("복구 경로 검증 실패");
             SafeDir(backup);
